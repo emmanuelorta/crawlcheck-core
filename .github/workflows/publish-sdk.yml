@@ -43,7 +43,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { check-latest: true, node-version: "22", registry-url: "https://registry.npmjs.org" }
-      - run: npm install -g npm@12.2.0
+      - name: Set up verified npm
+        run: >-
+          bash .github/scripts/setup-release-npm.sh
+          12.2.0
+          66c2632a94e796649738b2d7894d710c2cc2e1696893823066687f6b0d8a52e5f2b54eeaeaa32ffdc513ecca1e49ff794a5c2ec3f9515d879f1b3182b291cf35
       - name: Tests
         working-directory: sdk
         run: npm test
