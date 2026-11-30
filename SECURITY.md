@@ -6,7 +6,7 @@ CrawlCheck welcomes responsible reports of security vulnerabilities affecting th
 
 **Please do not open public issues, pull requests, or discussions that disclose exploitable vulnerabilities, credentials, or private customer data.**
 
-Email **contact@crawlcheck.io** with the subject **Security report — CrawlCheck**. Include the affected component and version, steps to reproduce, expected versus actual behavior, and a safe proof of concept when available. Do not include live secrets or other people's private data. If the report contains sensitive artifacts, first ask for an approved secure transfer method rather than attaching them to ordinary email.
+Use the [CrawlCheck security report form](https://crawlcheck.io/security#form) or email **hello@crawlcheck.io** with the subject **Security report — CrawlCheck**. Both channels are listed in [CrawlCheck’s security.txt](https://crawlcheck.io/.well-known/security.txt). Include the affected component and version, steps to reproduce, expected versus actual behavior, and a safe proof of concept when available. Do not include live secrets or other people's private data. If the report contains sensitive artifacts, first ask for an approved secure transfer method rather than attaching them to ordinary email.
 
 We will review reports and coordinate remediation and disclosure as appropriate. This page does not promise a particular response time, bounty, or support period.
 
