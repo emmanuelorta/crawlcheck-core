@@ -28,8 +28,8 @@ jobs:
         working-directory: sdk-python
         run: |
           python build_wheel.py
-          python -m pip install --quiet build
-          python -m build --sdist --outdir dist .
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r ../.github/pypi-release-requirements.txt
+          python -m build --no-isolation --sdist --outdir dist .
           ls -la dist
       - name: Tests against production
         working-directory: sdk-python
