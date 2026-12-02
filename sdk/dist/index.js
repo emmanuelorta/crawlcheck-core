@@ -301,7 +301,22 @@ export class CrawlCheck {
         const f = opts.fetch ?? globalThis.fetch;
         if (typeof f !== "function")
             throw new Error("no fetch available: pass { fetch } (Node 18+ and every browser have one)");
-        this.f = f.bind(globalThis);
+        const tm = opts.timeoutMs ?? 30000;
+        // 1.16.1: no request waits for ever. The timer covers the wait for the response; the signal also stops a body that stalls.
+        this.f = !(tm > 0) ? f.bind(globalThis) : ((u, i) => new Promise((res, rej) => {
+            const ac = new AbortController();
+            const t = setTimeout(() => { rej(Object.assign(new Error("CrawlCheck did not answer within " + tm + " ms"), { name: "TimeoutError" })); try {
+                ac.abort();
+            }
+            catch { } }, tm);
+            if (i && i.signal) {
+                if (i.signal.aborted)
+                    ac.abort();
+                else
+                    i.signal.addEventListener("abort", () => ac.abort(), { once: true });
+            }
+            Promise.resolve().then(() => f.call(globalThis, u, Object.assign({}, i || {}, { signal: ac.signal }))).then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+        }));
     }
     /** Any documented GET, typed from the OpenAPI document: client.get("/api/explain", { domain: "example.com" }). */
     async get(path, query) {

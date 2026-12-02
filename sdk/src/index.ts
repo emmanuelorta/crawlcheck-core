@@ -415,6 +415,8 @@ export interface ClientOptions {
   base?: string;
   /** A fetch implementation (default: globalThis.fetch). */
   fetch?: typeof fetch;
+  /** Milliseconds to wait for any CrawlCheck request before it fails with a TimeoutError (guard() reports failure_class "check_timeout"). Default 30000; 0 turns it off. */
+  timeoutMs?: number;
   /** Extra headers for every request. */
   headers?: Record<string, string>;
   /** Transparency-log store (newLogStore()). Every Resolve answer's signed tree head is checked against it; keep it across runs to catch a split view. Default: a fresh in-memory store. */
@@ -454,7 +456,14 @@ export class CrawlCheck {
     this.key = opts.key; this.extra = opts.headers ?? {}; this.log = opts.logStore ?? newLogStore(); this.revocations = opts.revocationStore ?? newRevocationStore(); this.privateLookups = !!opts.privateLookups;
     const f = opts.fetch ?? (globalThis as any).fetch;
     if (typeof f !== "function") throw new Error("no fetch available: pass { fetch } (Node 18+ and every browser have one)");
-    this.f = f.bind(globalThis);
+    const tm = opts.timeoutMs ?? 30000;
+    // 1.16.1: no request waits for ever. The timer covers the wait for the response; the signal also stops a body that stalls.
+    this.f = !(tm > 0) ? f.bind(globalThis) : (((u: any, i?: any) => new Promise((res, rej) => {
+      const ac = new AbortController();
+      const t = setTimeout(() => { rej(Object.assign(new Error("CrawlCheck did not answer within " + tm + " ms"), { name: "TimeoutError" })); try { ac.abort(); } catch { } }, tm);
+      if (i && i.signal) { if (i.signal.aborted) ac.abort(); else i.signal.addEventListener("abort", () => ac.abort(), { once: true }); }
+      Promise.resolve().then(() => f.call(globalThis, u, Object.assign({}, i || {}, { signal: ac.signal }))).then((v: any) => { clearTimeout(t); res(v); }, (e: any) => { clearTimeout(t); rej(e); });
+    })) as typeof fetch);
   }
 
   /** Any documented GET, typed from the OpenAPI document: client.get("/api/explain", { domain: "example.com" }). */

@@ -988,6 +988,8 @@ export interface ClientOptions {
     base?: string;
     /** A fetch implementation (default: globalThis.fetch). */
     fetch?: typeof fetch;
+    /** Milliseconds to wait for any CrawlCheck request before it fails with a TimeoutError (guard() reports failure_class "check_timeout"). Default 30000; 0 turns it off. */
+    timeoutMs?: number;
     /** Extra headers for every request. */
     headers?: Record<string, string>;
     /** Transparency-log store (newLogStore()). Every Resolve answer's signed tree head is checked against it; keep it across runs to catch a split view. Default: a fresh in-memory store. */

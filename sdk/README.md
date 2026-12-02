@@ -18,6 +18,8 @@ const { proceed, receipt } = await cc.guard("example.com", "read", { agent: "MyA
 
 Since 1.11.0 `guard()` also returns `acceptance`: the separate questions a single "verified" used to answer at once, so nothing can mistake "signature valid" for "safe to proceed".
 
+Every CrawlCheck request has a time limit: `new CrawlCheck({ timeoutMs: 5000 })` (default 30000, 0 turns it off); when it passes, `guard()` returns `proceed: false` with `failure_class: "check_timeout"`.
+
 Every `guard()` and `guardedFetch()` result also carries `failure_class`: `null` when it proceeds, otherwise one word for why not (`service_unavailable`, `check_timeout`, `response_malformed`, `signature_invalid`, `key_unknown`, `key_retired`, `server_identity_mismatch`, `evidence_expired`, `operation_mismatch`, `replay_mismatch`, `decision_refused`, `revoked`, `split_view`, and `fetch_refused` from `guardedFetch` only; the list is `GUARD_FAILURE_CLASSES`). Pass `mode: "observe"` to run every check and refuse nothing: `proceed` is then always true, and `would_proceed`, `failure_class` and `why` say what `enforce` (the default) would have done. `onRecord(result)` receives every result in both modes.
 
 | field | the question |
