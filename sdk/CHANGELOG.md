@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.2 (2026-12-02)
+
+- The package now ships `examples/` (`mcp-preflight-demo.mjs`, `receipt-roundtrip.mjs`). The README pointed to the MCP demo, but earlier packages held only `dist/`, `README.md` and `CHANGELOG.md`. No code change.
+
 ## 1.16.1 (2026-12-02)
 
 - Every CrawlCheck request now has a time limit (`timeoutMs`, default 30000, 0 turns it off). Before this release the JavaScript client set none, so a service that accepted the connection and never answered left `guard()` waiting for ever; it now returns `proceed: false` with `failure_class: "check_timeout"`. The Python client already had a 30 second limit.
