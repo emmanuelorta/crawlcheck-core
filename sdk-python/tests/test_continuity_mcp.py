@@ -34,6 +34,10 @@ class Broken(Session):
     async def list_tools(self): raise RuntimeError("socket hang up")
 
 
+class NotAList(Session):
+    async def list_tools(self): return {"tools": "nope"}
+
+
 class C(unittest.TestCase):
     def test_enforce_pauses_only_the_changed_tool(self):
         recs = []; s = Session(changed())
@@ -81,10 +85,20 @@ class C(unittest.TestCase):
         with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
         self.assertIn("could not be read in full", e.exception.why)
 
+    def test_list_tools_raising_is_server_unavailable(self):   # 1.17.1
+        recs = []
+        w = with_preflight(Broken(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce", "on_record": recs.append})
+        with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
+        self.assertIn("could not be reached", e.exception.why)
+        self.assertEqual(recs[0]["events"][0]["class"], "server_unavailable")
+        self.assertIn("socket hang up", recs[0]["events"][0]["detail"])
+
     def test_unreadable_list(self):
-        w = with_preflight(Broken(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce"})
+        recs = []
+        w = with_preflight(NotAList(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce", "on_record": recs.append})
         with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
         self.assertIn("could not be parsed", e.exception.why)
+        self.assertEqual(recs[0]["events"][0]["class"], "response_malformed")
 
 
 if __name__ == "__main__":

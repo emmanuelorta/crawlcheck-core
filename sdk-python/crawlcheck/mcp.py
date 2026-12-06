@@ -220,11 +220,11 @@ class McpPreflight:
         self.url, self.host = url, host
         return await self._decide(host)
 
-    async def after_connect(self, tools, next_cursor=None):
+    async def after_connect(self, tools, next_cursor=None, list_error=None):
         if self.co and self.lock:   # 1.12.0: classify, apply the operator's policy, keep the record
             o = self._co()
             rec = await self._keep(continuity_check(self._base, tools, mode=o["mode"], policy=o["policy"], exceptions=o["exceptions"], server=o["server"], complete=not next_cursor,
-                                                     baseline_trust=(self.baseline or {}).get("trust")))
+                                                     baseline_trust=(self.baseline or {}).get("trust"), list_error=list_error))
             self.lock_check, self.approved, self.paused_tools = rec, None, set(rec["paused_tools"])
             if rec["outcome"] == "deny":
                 raise McpPreflightRefused("connect", "; ".join(rec["why"]), self.receipt, rec)
@@ -307,7 +307,7 @@ class with_preflight:
         await self.preflight.before_connect(self.server_url)
         r = await self._s.initialize(*a, **k)
         if self.preflight.lock or self.preflight.confirm_destructive or self.preflight.tool_receipts != "none":
-            tools, bad, cursor = [], False, None
+            tools, bad, cursor, list_error = [], False, None, None
             try:   # 1.15.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
                 seen = set()
                 while True:
@@ -325,11 +325,11 @@ class with_preflight:
                     if bad or not cursor or cursor in seen or len(seen) >= _MAX_TOOL_PAGES - 1:
                         break
                     seen.add(cursor)
-            except Exception:
-                tools, bad = [], True
+            except Exception as e:   # 1.17.1: a list_tools that raises is the server not answering, not a list that could not be parsed
+                tools, bad, list_error = [], True, (str(e) or type(e).__name__)[:300]
             self._tools = {t.get("name"): t for t in tools}
             if self.preflight.lock or self.preflight.confirm_destructive:
-                await self.preflight.after_connect(None if (bad and self.preflight.co) else tools, next_cursor=cursor)   # a refusal propagates; the caller's context manager closes the session
+                await self.preflight.after_connect(None if (bad and self.preflight.co) else tools, next_cursor=cursor, list_error=list_error)   # a refusal propagates; the caller's context manager closes the session
         return r
 
     async def call_tool(self, name, arguments=None, *a, **k):

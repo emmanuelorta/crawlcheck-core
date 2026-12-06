@@ -132,7 +132,8 @@ function ev(rec, pol, mode, cls, tool, exceptions, now, detail) {
  * Compare the offered tools with the approved baseline (an mcp-lockfile, ideally with lock.parts) and apply the policy.
  * opts: mode ("observe" | "review" | "enforce", default "enforce"), policy, exceptions [{tool, class, until, by, reason}],
  * complete (false when tools/list returned a nextCursor you did not follow), server (the URL checked), serverIdentity
- * (the URL the baseline was approved for; differs -> server_identity_mismatch), expectPolicySha256, now (ms), digest
+ * (the URL the baseline was approved for; differs -> server_identity_mismatch), listError (the error tools/list threw, when it
+ * threw: recorded as server_unavailable with the error text, not response_malformed), expectPolicySha256, now (ms), digest
  * ("lk-v1" to compare on the v1 hashes even when the lockfile carries jcs_v1; by default a lockfile with jcs_v1 is
  * compared on jcs-v1, over every tool). A v1 comparison of more than LOCK_V1_MAX_TOOLS tools is marked incomplete.
  */
@@ -142,8 +143,11 @@ export async function continuityCheck(lock, tools, opts = {}) {
         throw new Error("mode must be observe, review or enforce");
     const pol = await continuityPolicy(opts.policy), now = opts.now ?? Date.now(), X = opts.exceptions;
     const rec = base(opts, pol, mode);
-    if (!Array.isArray(tools)) {
-        ev(rec, pol, mode, "response_malformed", null, X, now);
+    if (!Array.isArray(tools)) { // 1.16.3: opts.listError = the error tools/list threw; the server did not answer, so nothing was compared
+        if (opts.listError)
+            ev(rec, pol, mode, "server_unavailable", null, X, now, "tools/list failed: " + String(opts.listError).slice(0, 300));
+        else
+            ev(rec, pol, mode, "response_malformed", null, X, now);
         return finish(rec, mode);
     }
     const J = opts.digest === "lk-v1" ? null : jcsBaseline(lock);

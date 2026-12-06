@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.1 (2026-12-06)
+
+- `with_preflight` with `continuity`: when the wrapper's own `list_tools` raises during `initialize` (the server answered 502, the connection dropped), the record now says `server_unavailable` and keeps the error text in the event's `detail`. Earlier releases recorded `response_malformed` ("the tool list could not be parsed") and dropped the error. A `list_tools` answer that is not a list is still `response_malformed`. Both classes pause by default, so the connect decision is unchanged. `continuity_check` takes a new `list_error` argument.
+
 ## 1.17.0 (2026-11-25)
 
 - Security: verification now fails closed, so forged signed answers that earlier releases could report as accepted are rejected; upgrading is advised.

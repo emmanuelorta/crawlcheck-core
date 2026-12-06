@@ -172,7 +172,7 @@ export function mcpPreflight(cc, opts = {}) {
         async afterConnect(tools, meta) {
             await baseOk();
             if (CO && opts.lock) { // 1.11.0: classify, apply the operator's policy, keep the record
-                const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust })));
+                const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust, listError: (meta && meta.listError) || null })));
                 state.lockCheck = rec;
                 state.approved = null;
                 state.pausedTools = new Set(rec.paused_tools);
@@ -260,7 +260,7 @@ export function withPreflight(client, cc, opts = {}) {
         const r = await connect(transport, ...rest);
         if (opts.lock || opts.confirmDestructive || (opts.toolReceipts || "write") !== "none") {
             let list = [];
-            let meta = null, bad = false;
+            let meta = null, bad = false, listError = null;
             try { // 1.14.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
                 if (typeof client.listTools === "function") {
                     let cursor = null;
@@ -286,7 +286,8 @@ export function withPreflight(client, cc, opts = {}) {
             catch (e) {
                 list = [];
                 bad = true;
-            }
+                listError = String((e && e.message) || e || "tools/list failed").slice(0, 300);
+            } // 1.16.3: a tools/list that throws is the server not answering, not a list that could not be parsed
             if (!Array.isArray(list)) {
                 list = [];
                 bad = true;
@@ -295,7 +296,7 @@ export function withPreflight(client, cc, opts = {}) {
                 tools[t.name] = t; });
             if (opts.lock || opts.confirmDestructive)
                 try {
-                    await pf.afterConnect(bad && opts.continuity ? null : list, meta);
+                    await pf.afterConnect(bad && opts.continuity ? null : list, listError ? Object.assign({}, meta || {}, { listError }) : meta);
                 }
                 catch (e) {
                     try {

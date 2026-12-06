@@ -208,7 +208,7 @@ def _strip(u):
     return str(u).rstrip("/")
 
 
-def continuity_check(lock, tools, mode="enforce", policy=None, exceptions=None, complete=True, server=None, server_identity=None, expect_policy_sha256=None, now=None, baseline_trust=None, digest=None):
+def continuity_check(lock, tools, mode="enforce", policy=None, exceptions=None, complete=True, server=None, server_identity=None, expect_policy_sha256=None, now=None, baseline_trust=None, digest=None, list_error=None):
     """Compare the offered tools with the approved baseline and apply the policy. complete=False when tools/list returned a
     nextCursor you did not follow. server: the URL checked; server_identity: the URL the baseline was approved for.
     digest: "lk-v1" to compare on the v1 hashes even when the lockfile carries jcs_v1; by default a lockfile with jcs_v1
@@ -219,8 +219,11 @@ def continuity_check(lock, tools, mode="enforce", policy=None, exceptions=None, 
     now = _now_ms() if now is None else now
     opts = {"now": now, "server": server}
     rec = _base(opts, pol, mode)
-    if not isinstance(tools, list):
-        _ev(rec, pol, mode, "response_malformed", None, exceptions, now)
+    if not isinstance(tools, list):   # 1.17.1: list_error = the error list_tools raised; the server did not answer, so nothing was compared
+        if list_error:
+            _ev(rec, pol, mode, "server_unavailable", None, exceptions, now, "tools/list failed: " + str(list_error)[:300])
+        else:
+            _ev(rec, pol, mode, "response_malformed", None, exceptions, now)
         return _finish(rec, mode)
     J = None if digest == "lk-v1" else _jcs_baseline(lock)
     if J:

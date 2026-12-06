@@ -119,7 +119,7 @@ export function mcpPreflight(cc, opts = {}) {
     async afterConnect(tools, meta) {
       await baseOk();
       if (CO && opts.lock) {   // 1.11.0: classify, apply the operator's policy, keep the record
-        const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust })));
+        const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust, listError: (meta && meta.listError) || null })));
         state.lockCheck = rec; state.approved = null; state.pausedTools = new Set(rec.paused_tools);
         if (rec.outcome === "deny") throw new McpPreflightRefused("connect", rec.why.join("; "), { lock: rec, receipt: state.receipt });
         if (rec.outcome === "pause" || rec.outcome === "refresh") {
@@ -177,7 +177,7 @@ export function withPreflight(client, cc, opts = {}) {
     const r = await connect(transport, ...rest);
     if (opts.lock || opts.confirmDestructive || (opts.toolReceipts || "write") !== "none") {
       let list = [];
-      let meta = null, bad = false;
+      let meta = null, bad = false, listError = null;
       try {   // 1.14.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
         if (typeof client.listTools === "function") {
           let cursor = null; const seen = new Set();
@@ -191,10 +191,10 @@ export function withPreflight(client, cc, opts = {}) {
             seen.add(next); cursor = next;
           }
         }
-      } catch (e) { list = []; bad = true; }
+      } catch (e) { list = []; bad = true; listError = String((e && e.message) || e || "tools/list failed").slice(0, 300); }   // 1.16.3: a tools/list that throws is the server not answering, not a list that could not be parsed
       if (!Array.isArray(list)) { list = []; bad = true; }
       list.forEach(function (t) { if (t && t.name) tools[t.name] = t; });
-      if (opts.lock || opts.confirmDestructive) try { await pf.afterConnect(bad && opts.continuity ? null : list, meta); } catch (e) { try { if (typeof client.close === "function") await client.close(); } catch (e2) { } throw e; }
+      if (opts.lock || opts.confirmDestructive) try { await pf.afterConnect(bad && opts.continuity ? null : list, listError ? Object.assign({}, meta || {}, { listError }) : meta); } catch (e) { try { if (typeof client.close === "function") await client.close(); } catch (e2) { } throw e; }
     }
     return r;
   };

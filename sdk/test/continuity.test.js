@@ -69,9 +69,15 @@ test("a paginated tool list that was not followed is a truncated list (pause), n
   const c = withPreflight(client(G.tools_v1, { async listTools() { return { tools: G.tools_v1.slice(0, 2), nextCursor: "p2" }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce" } });
   await assert.rejects(() => c.connect(T), (e) => /tool list is incomplete/.test(e.why));
 });
-test("an unreadable tool list is a malformed response (pause)", async () => {
-  const c = withPreflight(client(G.tools_v1, { async listTools() { throw new Error("socket hang up"); } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce" } });
+test("a tools/list that throws is server_unavailable, with the error kept (pause)", async () => {   // 1.16.3
+  const recs = []; const c = withPreflight(client(G.tools_v1, { async listTools() { throw new Error("HTTP 502 origin_bad_gateway"); } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
+  await assert.rejects(() => c.connect(T), (e) => /could not be reached/.test(e.why));
+  const ev = recs[0].events[0]; assert.equal(ev.class, "server_unavailable"); assert.match(ev.detail, /HTTP 502 origin_bad_gateway/);
+});
+test("a tool list that is not a list is still a malformed response (pause)", async () => {
+  const recs = []; const c = withPreflight(client(G.tools_v1, { async listTools() { return { tools: "nope" }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
   await assert.rejects(() => c.connect(T), (e) => /could not be parsed/.test(e.why));
+  assert.equal(recs[0].events[0].class, "response_malformed");
 });
 test("CrawlCheck unreachable: the service_unavailable fallback applies (pause in enforce, recorded in observe)", async () => {
   const down = { async guard() { return { proceed: false, receipt: null, verification: null, acceptance: null, why: ["CrawlCheck did not give a decision: fetch failed"] }; } };
