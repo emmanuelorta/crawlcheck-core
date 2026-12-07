@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.4 (2026-12-06)
+
+- First release published from this public repository with npm provenance: the package now carries a signed statement of the source commit and the build that produced it (`npm audit signatures` checks it). No code change from 1.16.3.
+
 ## 1.16.3 (2026-12-06)
 
 - `withPreflight` with `continuity`: when the wrapper's own `tools/list` throws during connect (the server answered 502, the connection dropped), the record now says `server_unavailable` and keeps the error text in the event's `detail`. Earlier releases recorded `response_malformed` ("the tool list could not be parsed") and dropped the error, so a check during an outage read as a server sending something unreadable. A `tools/list` answer that is not a list is still `response_malformed`. Both classes pause by default, so the connect decision is unchanged. `continuityCheck` takes a new `listError` option. Reported by Alex (HISTOR).
