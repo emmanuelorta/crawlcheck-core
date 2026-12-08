@@ -9,6 +9,71 @@ The hosted service fetches a site as a set of named crawler request profiles plu
 
 **What is here today:** the robots.txt policy reader, the crawler identifier / log-line forgery verifier, the quotable-content reader, the image-signal reader, and the markdown-negotiation and agent-surface probes. **What stays in the service:** the scoring — the thresholds each reading is judged against, the weight every section carries in the grade, and the corpus calibration those numbers were set from — plus fetching as those crawler identities, the record over time, monitoring, the dataset, and billing. The rule is simple: **a reading of your page is a fact you are entitled to check, and the calibration is the product.**
 
+## MCP server
+
+CrawlCheck is also a remote MCP server, listed in the official MCP Registry as `io.github.emmanuelorta/crawlcheck`. This repository is its open-source part; the server itself is hosted.
+
+- **Endpoint:** `https://crawlcheck.io/mcp`
+- **Transport:** Streamable HTTP (JSON-RPC 2.0 over HTTP POST)
+- **Authentication:** none. Every tool is free and needs no API key or account.
+- **Limits:** 5 scans per 10 seconds per address. Every signed answer verifies offline against `https://crawlcheck.io/.well-known/http-message-signatures-directory` (see the SDKs below).
+
+### Client configuration
+
+Claude Code:
+
+```sh
+claude mcp add --transport http crawlcheck https://crawlcheck.io/mcp
+```
+
+Claude Desktop, Cursor, VS Code and other clients that take a JSON server list:
+
+```json
+{
+  "mcpServers": {
+    "crawlcheck": { "type": "http", "url": "https://crawlcheck.io/mcp" }
+  }
+}
+```
+
+Clients that only speak stdio can bridge with `npx mcp-remote https://crawlcheck.io/mcp`.
+
+### Tools (29)
+
+| Tool | What it does |
+|---|---|
+| `preflight` | One signed go/no-go decision (allow, warn, require_confirmation, block or unsupported) for one action (read, cite, connect, transact, administer) on one domain. |
+| `resolve_domain` | The full signed record for one domain: claims, what each crawler is served, who controls it, a decision per action, changes and evidence. |
+| `scan_domain` | Scans a domain now (5-15 s) and returns its graded record: grade, score, section scores and findings. |
+| `crawler_path` | For each crawler identity (ClaudeBot, GPTBot, Googlebot and others), where its path into a domain stops. |
+| `resolve_robots` | Whether each named answer engine, search crawler and training crawler may fetch one path, read the way crawlers read robots.txt. |
+| `resolve_rights` | Signed: what a site declares AI may do with a page (train, ground, summarize, cite, transact). |
+| `check_site_safety` | Whether a domain is listed as malware or phishing on public block lists, and where to request a review. |
+| `best_source` | Ranks 2 to 10 candidate sites, or the measured businesses for a trade and city, with signed reasons. |
+| `mcp_servers` | A domain's MCP endpoints from the official MCP Registry with handshake status, tool count and tool-list drift. |
+| `mcp_precheck` | Signed: what public change logs will record when an MCP server ships a new tool list. |
+| `registry_lookup` | Whether a domain is in CrawlCheck's registry and which agent files it serves. |
+| `machine_record` | The stored machine record of one past scan, with the evidence roots and verifier links. |
+| `list_verified_capabilities` | What a domain declares agents can do (OpenAPI, MCP tools, A2A skills, API catalog), classed by safety, and which were confirmed. |
+| `fix_robots` | The domain's served robots.txt corrected (named groups that lost the * rules, missing Sitemap line). |
+| `fix_entitymap` | A starter entity map from the domain's latest scan, with anything the site never stated marked. |
+| `fix_machine_chain` | Fix plan for the MACHINE_CHAIN_HEAVY finding. |
+| `fix_mostly_code` | Fix plan for the PAGE_IS_MOSTLY_CODE finding. |
+| `fix_stale_cache` | Read-only fix plan for STALE_CACHE_SERVED. |
+| `draft_llms` | A draft llms.txt built from the homepage and up to 25 declared pages, for the owner to edit. |
+| `explain_finding` | Why one finding was decided: the rule and revision, the fetches compared, and proof it is in the signed record. |
+| `field_check` | A signed verdict on one business fact (phone, address, hours or service area) against the business's own site and its dated history. |
+| `corpus_state` | How representative the public dataset is (domains measured, platform, rendering, size, language, kind). |
+| `public_counts` | CrawlCheck's own figures, read from source with a timestamp. |
+| `telemetry` | Verified-crawler traffic observed on crawlcheck.io: which named crawlers arrived and how many claims were confirmed. |
+| `verify_crawler_log` | Checks up to 200 access-log lines: verified, spoofed or unverifiable per crawler-naming line. |
+| `video_check` | A search and AI visibility checklist for one YouTube video. |
+| `video_channel` | A YouTube channel's totals and up to 200 uploads. |
+| `video_site` | How a website carries its videos (embeds, facades, VideoObject markup). |
+| `search_docs` | Searches crawlcheck.io's published pages (guides, API reference, specifications, glossary) and returns the answering passages. |
+
+Call `preflight` before you read, cite, connect to or transact with a site or MCP server you have not verified, and follow its decision.
+
 ## Also in this repository: the SDKs
 
 - **`sdk/`** — [`@crawlcheck/sdk`](https://www.npmjs.com/package/@crawlcheck/sdk) (npm): the typed client for the CrawlCheck API and the zero-dependency offline verifier for signed answers, evidence bundles and receipts. `npm test` runs its suite against production.
