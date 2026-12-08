@@ -1,7 +1,6 @@
 # crawlcheck-core
 
 [![tests](https://github.com/emmanuelorta/crawlcheck-core/actions/workflows/test.yml/badge.svg)](https://github.com/emmanuelorta/crawlcheck-core/actions/workflows/test.yml)
-[![M8ven Score](https://m8ven.ai/badge/mcp/emmanuelorta-crawlcheck-core-1e8pcy?v=14eba43ebb66b365fa254a7141aafdaf)](https://m8ven.ai/mcp/emmanuelorta-crawlcheck-core-1e8pcy?s=readme)
 
 The dependency-free modules of [CrawlCheck](https://crawlcheck.io), the verification layer for the agentic web, extracted from the production service. These are the readers behind its signed answer about what a site permits and serves to AI crawlers and agents. No build step, no dependencies, ESM, Node 20+.
 
