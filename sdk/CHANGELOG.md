@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.6 (2026-12-09)
+
+- `withPreflight` with `continuity`: when CrawlCheck's decision refuses the connection, the `decision_refused` event's `detail` now carries why, taken from the signed receipt: its `reason_codes` and, for a connect scoped to an approved tool list, the tool count and `tools_sha256` CrawlCheck read next to the approved one, with the read time. Before, the record said only "decision is block", so a block could not be traced to the list that caused it without the receipt. Prompted by Alex (HISTOR).
+
 ## 1.16.5 (2026-12-09)
 
 - `withPreflight`: when the wrapper's own `tools/list` read fails during connect (it throws, or the answer is not a list), it is read once more before the result is classified. Set the wait with `listRetryMs` (default 1000). If the second read succeeds, the check compares that list, so a server that was mid-deploy is judged on the list it actually serves rather than recorded as unavailable. If both reads fail, the class is unchanged (`server_unavailable` or `response_malformed`), and `detail` keeps both errors. Suggested by Alex (HISTOR).

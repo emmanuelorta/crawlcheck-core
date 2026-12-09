@@ -74,17 +74,23 @@ test("a tools/list that throws is server_unavailable, with the error kept (pause
   await assert.rejects(() => c.connect(T), (e) => /could not be reached/.test(e.why));
   const ev = recs[0].events[0]; assert.equal(ev.class, "server_unavailable"); assert.match(ev.detail, /HTTP 502 origin_bad_gateway/);
 });
-test("a tools/list that fails once is read again before classifying: the second read decides", async () => {   // 1.16.5
+test("a tools/list that fails once is read again before classifying: the second read decides", async () => {   // 1.16.6
   let n = 0; const recs = [];
   const c = withPreflight(client(G.tools_v1, { async listTools() { n++; if (n === 1) throw new Error("HTTP 502 origin_bad_gateway"); return { tools: changed() }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", listRetryMs: 0, continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
   await c.connect(T);
   assert.equal(n, 2); assert.equal(recs[0].events[0].class, "description_changed"); assert.deepEqual(recs[0].paused_tools, ["search"]);
 });
-test("a tools/list that fails twice stays server_unavailable and keeps both errors", async () => {   // 1.16.5
+test("a tools/list that fails twice stays server_unavailable and keeps both errors", async () => {   // 1.16.6
   let n = 0; const recs = [];
   const c = withPreflight(client(G.tools_v1, { async listTools() { n++; throw new Error("HTTP 502 try " + n); } }), cc("allow"), { lock: G.lock, toolReceipts: "none", listRetryMs: 0, continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
   await assert.rejects(() => c.connect(T), (e) => /could not be reached/.test(e.why));
   assert.equal(n, 2); const ev = recs[0].events[0]; assert.equal(ev.class, "server_unavailable"); assert.match(ev.detail, /try 2.*first read: HTTP 502 try 1/);
+});
+test("a refused decision keeps the receipt's reason codes and the digest CrawlCheck read", async () => {   // 1.16.6
+  const blk = { async guard(host, action) { const receipt = { kind: "crawlcheck-decision", v: 1, domain: host, action, decision: "block", decided_at: "2026-12-08T08:37:17Z", expires_at: new Date(Date.now() + 3600e3).toISOString(), reason_codes: ["mcp.tools_changed"], assessed: { tools: 25, tools_sha256: "41a29457" + "0".repeat(56), expected_tools_sha256: "ba558d27" + "0".repeat(56), matches: false, observed_at: "2026-12-08T08:37:16Z" }, steps: [{ why: "t" }] }; return { proceed: false, receipt, verification: { verified: true, accepted: true, integrity_valid: true, issuer_trusted: true }, acceptance: { integrity_valid: true, issuer_trusted: true, key_policy_valid: true, freshness_valid: true, subject_matches: true }, why: ["decision is block"] }; } };
+  const recs = []; await withPreflight(client(G.tools_v1), blk, { lock: G.lock, toolReceipts: "none", continuity: { mode: "observe", onRecord: (r) => recs.push(r) } }).connect(T);
+  const d = recs[0].events[0].detail; assert.equal(recs[0].events[0].class, "decision_refused");
+  assert.match(d, /decision is block \[reasons: mcp\.tools_changed; CrawlCheck read 25 tools, tools_sha256 41a2945700000000 \(approved ba558d2700000000\) at 2026-12-08T08:37:16Z; decided 2026-12-08T08:37:17Z\]/);
 });
 test("a tool list that is not a list is still a malformed response (pause)", async () => {
   const recs = []; const c = withPreflight(client(G.tools_v1, { async listTools() { return { tools: "nope" }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });

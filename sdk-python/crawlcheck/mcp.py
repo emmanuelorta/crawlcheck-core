@@ -168,7 +168,7 @@ class McpPreflight:
             if acc is None and isinstance(rc, dict):
                 acc = self._acc
             cls = "decision_refused" if getattr(self, "_stage_kind", None) == "decision" else continuity_class_of(False, rc if isinstance(rc, dict) else None, acc, [e.why])
-            o = self._co(detail=str(e.why)[:300])
+            o = self._co(detail=str(e.why)[:300] + _receipt_note(rc))
             rec = await self._keep(continuity_failure(cls, mode=o["mode"], policy=o["policy"], exceptions=o["exceptions"], server=o["server"], detail=o["detail"]))
             if rec["outcome"] == "proceed":
                 return rc
@@ -283,6 +283,29 @@ def _tool_dict(t):
     # every annotated tool read as changed against a lockfile built from that JSON.
     from .continuity_gate import tool_dict
     return tool_dict(t)
+
+
+def _receipt_note(r):
+    """1.17.3: why a refused decision was refused, from the receipt: its reason codes and, for a scoped connect, the tool-list
+    digest CrawlCheck read against the one the caller approved. Same text as the JS SDK's receiptNote."""
+    if not isinstance(r, dict):
+        return ""
+    parts = []
+    rc = r.get("reason_codes")
+    if isinstance(rc, list) and rc:
+        parts.append("reasons: " + ", ".join(str(x) for x in rc[:8]))
+    a = r.get("assessed")
+    if isinstance(a, dict):
+        if a.get("tools_sha256"):
+            t = a.get("tools")
+            parts.append("CrawlCheck read " + (str(t) if t is not None else "?") + " tools, tools_sha256 " + str(a["tools_sha256"])[:16]
+                         + (" (approved " + str(a["expected_tools_sha256"])[:16] + ")" if a.get("expected_tools_sha256") else "")
+                         + (" at " + str(a["observed_at"]) if a.get("observed_at") else ""))
+        elif a.get("outcome"):
+            parts.append("CrawlCheck could not read the tool list (" + str(a["outcome"]) + ")")
+    if r.get("decided_at"):
+        parts.append("decided " + str(r["decided_at"]))
+    return (" [" + "; ".join(parts)[:400] + "]") if parts else ""
 
 
 class with_preflight:

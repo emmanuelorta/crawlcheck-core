@@ -5,7 +5,7 @@ import os
 import unittest
 
 from tests.test_mcp import Session, cc, run
-from crawlcheck.mcp import McpPreflightRefused, with_preflight
+from crawlcheck.mcp import McpPreflightRefused, with_preflight, _receipt_note
 
 G = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "continuity.json"), encoding="utf-8"))
 URL = "https://mcp.example.com/mcp"
@@ -119,6 +119,12 @@ class C(unittest.TestCase):
         with self.assertRaises(McpPreflightRefused): run(w.initialize())
         self.assertEqual(s.n, 2); ev = recs[0]["events"][0]
         self.assertEqual(ev["class"], "server_unavailable"); self.assertRegex(ev["detail"], r"try 2.*first read: HTTP 502 try 1")
+
+    def test_receipt_note_names_reasons_and_the_digest_read(self):   # 1.17.3
+        r = {"decision": "block", "decided_at": "2026-12-08T08:37:17Z", "reason_codes": ["mcp.tools_changed"], "assessed": {"tools": 25, "tools_sha256": "41a29457" + "0" * 56, "expected_tools_sha256": "ba558d27" + "0" * 56, "matches": False, "observed_at": "2026-12-08T08:37:16Z"}}
+        self.assertEqual(_receipt_note(r), " [reasons: mcp.tools_changed; CrawlCheck read 25 tools, tools_sha256 41a2945700000000 (approved ba558d2700000000) at 2026-12-08T08:37:16Z; decided 2026-12-08T08:37:17Z]")
+        self.assertEqual(_receipt_note({"assessed": {"outcome": "http_error"}}), " [CrawlCheck could not read the tool list (http_error)]")
+        self.assertEqual(_receipt_note(None), "")
 
     def test_unreadable_list(self):
         recs = []

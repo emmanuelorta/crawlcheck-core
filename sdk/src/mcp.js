@@ -79,7 +79,7 @@ export function mcpPreflight(cc, opts = {}) {
   const checkConnect = async function (host) {
     const g = await cc.guard(host, "connect", { template, policy: opts.policy, agent: opts.agent, confirm: opts.confirm, allowWarn: !!opts.allowWarn, onlineKeys: opts.onlineKeys, mcp: mcpScope() });
     if (!g.proceed && CO) {
-      const rec = await keep(await continuityFailure(continuityClassOf(g), coOpts({ detail: (g.why || []).join("; ").slice(0, 300) })));
+      const rec = await keep(await continuityFailure(continuityClassOf(g), coOpts({ detail: (g.why || []).join("; ").slice(0, 300) + receiptNote(g.receipt) })));
       if (rec.outcome === "proceed") return g;   // observe mode: recorded, not enforced
       if (rec.outcome === "pause" && opts.confirm) { let ok = false; try { ok = (await opts.confirm(Object.assign({}, g.receipt || {}, { continuity: rec }))) === true; } catch (e) { ok = false; } if (ok) return g; }
       throw new McpPreflightRefused("connect", rec.why.join("; "), { receipt: g.receipt, verification: g.verification, lock: rec });
@@ -168,6 +168,21 @@ export function mcpPreflight(cc, opts = {}) {
  * client.preflight (the hooks and their state). Works on @modelcontextprotocol/sdk's Client and on anything with the same
  * two methods; listTools() is used for the lockfile check when present.
  */
+/** 1.16.6: why a refused decision was refused, from the receipt itself: its reason codes and, for a scoped connect, the
+ * tool-list digest CrawlCheck read against the one the caller approved. Kept in the continuity record so a block can be traced. */
+function receiptNote(r) {
+  if (!r || typeof r !== "object") return "";
+  const parts = [];
+  if (Array.isArray(r.reason_codes) && r.reason_codes.length) parts.push("reasons: " + r.reason_codes.slice(0, 8).join(", "));
+  const a = r.assessed;
+  if (a && typeof a === "object") {
+    if (a.tools_sha256) parts.push("CrawlCheck read " + (a.tools ?? "?") + " tools, tools_sha256 " + String(a.tools_sha256).slice(0, 16) + (a.expected_tools_sha256 ? " (approved " + String(a.expected_tools_sha256).slice(0, 16) + ")" : "") + (a.observed_at ? " at " + a.observed_at : ""));
+    else if (a.outcome) parts.push("CrawlCheck could not read the tool list (" + a.outcome + ")");
+  }
+  if (r.decided_at) parts.push("decided " + r.decided_at);
+  return parts.length ? " [" + parts.join("; ").slice(0, 400) + "]" : "";
+}
+
 export function withPreflight(client, cc, opts = {}) {
   const pf = mcpPreflight(cc, opts);
   const connect = client.connect.bind(client), callTool = client.callTool.bind(client);
