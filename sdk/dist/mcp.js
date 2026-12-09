@@ -246,11 +246,6 @@ export function mcpPreflight(cc, opts = {}) {
         }
     };
 }
-/**
- * Wrap an MCP client in place: client.connect and client.callTool run the hooks first. Returns the same client, with
- * client.preflight (the hooks and their state). Works on @modelcontextprotocol/sdk's Client and on anything with the same
- * two methods; listTools() is used for the lockfile check when present.
- */
 /** 1.16.6: why a refused decision was refused, from the receipt itself: its reason codes and, for a scoped connect, the
  * tool-list digest CrawlCheck read against the one the caller approved. Kept in the continuity record so a block can be traced. */
 function receiptNote(r) {
@@ -270,6 +265,11 @@ function receiptNote(r) {
         parts.push("decided " + r.decided_at);
     return parts.length ? " [" + parts.join("; ").slice(0, 400) + "]" : "";
 }
+/**
+ * Wrap an MCP client in place: client.connect and client.callTool run the hooks first. Returns the same client, with
+ * client.preflight (the hooks and their state). Works on @modelcontextprotocol/sdk's Client and on anything with the same
+ * two methods; listTools() is used for the lockfile check when present.
+ */
 export function withPreflight(client, cc, opts = {}) {
     const pf = mcpPreflight(cc, opts);
     const connect = client.connect.bind(client), callTool = client.callTool.bind(client);

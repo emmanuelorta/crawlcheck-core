@@ -41,7 +41,9 @@
     "opentimestamps"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build": "npm exec --yes --package=typescript@7.0.2 -- tsc -p tsconfig.json",
+    "check:dist": "npm run build && git diff --exit-code -- dist"
   },
   "license": "MIT",
   "funding": {
