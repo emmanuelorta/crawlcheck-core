@@ -74,6 +74,18 @@ test("a tools/list that throws is server_unavailable, with the error kept (pause
   await assert.rejects(() => c.connect(T), (e) => /could not be reached/.test(e.why));
   const ev = recs[0].events[0]; assert.equal(ev.class, "server_unavailable"); assert.match(ev.detail, /HTTP 502 origin_bad_gateway/);
 });
+test("a tools/list that fails once is read again before classifying: the second read decides", async () => {   // 1.16.5
+  let n = 0; const recs = [];
+  const c = withPreflight(client(G.tools_v1, { async listTools() { n++; if (n === 1) throw new Error("HTTP 502 origin_bad_gateway"); return { tools: changed() }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", listRetryMs: 0, continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
+  await c.connect(T);
+  assert.equal(n, 2); assert.equal(recs[0].events[0].class, "description_changed"); assert.deepEqual(recs[0].paused_tools, ["search"]);
+});
+test("a tools/list that fails twice stays server_unavailable and keeps both errors", async () => {   // 1.16.5
+  let n = 0; const recs = [];
+  const c = withPreflight(client(G.tools_v1, { async listTools() { n++; throw new Error("HTTP 502 try " + n); } }), cc("allow"), { lock: G.lock, toolReceipts: "none", listRetryMs: 0, continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
+  await assert.rejects(() => c.connect(T), (e) => /could not be reached/.test(e.why));
+  assert.equal(n, 2); const ev = recs[0].events[0]; assert.equal(ev.class, "server_unavailable"); assert.match(ev.detail, /try 2.*first read: HTTP 502 try 1/);
+});
 test("a tool list that is not a list is still a malformed response (pause)", async () => {
   const recs = []; const c = withPreflight(client(G.tools_v1, { async listTools() { return { tools: "nope" }; } }), cc("allow"), { lock: G.lock, toolReceipts: "none", continuity: { mode: "enforce", onRecord: (r) => recs.push(r) } });
   await assert.rejects(() => c.connect(T), (e) => /could not be parsed/.test(e.why));

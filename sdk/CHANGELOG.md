@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.5 (2026-12-09)
+
+- `withPreflight`: when the wrapper's own `tools/list` read fails during connect (it throws, or the answer is not a list), it is read once more before the result is classified. Set the wait with `listRetryMs` (default 1000). If the second read succeeds, the check compares that list, so a server that was mid-deploy is judged on the list it actually serves rather than recorded as unavailable. If both reads fail, the class is unchanged (`server_unavailable` or `response_malformed`), and `detail` keeps both errors. Suggested by Alex (HISTOR).
+
 ## 1.16.4 (2026-12-06)
 
 - First release published from this public repository with npm provenance: the package now carries a signed statement of the source commit and the build that produced it (`npm audit signatures` checks it). No code change from 1.16.3.

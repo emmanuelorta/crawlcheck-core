@@ -261,33 +261,49 @@ export function withPreflight(client, cc, opts = {}) {
         if (opts.lock || opts.confirmDestructive || (opts.toolReceipts || "write") !== "none") {
             let list = [];
             let meta = null, bad = false, listError = null;
-            try { // 1.14.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
-                if (typeof client.listTools === "function") {
-                    let cursor = null;
-                    const seen = new Set();
-                    for (;;) {
-                        const t = await client.listTools(cursor ? { cursor } : undefined);
-                        if (!t)
-                            break;
-                        if (!Array.isArray(t.tools)) {
-                            bad = true;
-                            break;
+            const readList = async function () {
+                list = [];
+                meta = null;
+                bad = false;
+                listError = null;
+                try {
+                    if (typeof client.listTools === "function") {
+                        let cursor = null;
+                        const seen = new Set();
+                        for (;;) {
+                            const t = await client.listTools(cursor ? { cursor } : undefined);
+                            if (!t)
+                                break;
+                            if (!Array.isArray(t.tools)) {
+                                bad = true;
+                                break;
+                            }
+                            list = list.concat(t.tools);
+                            const next = t.nextCursor || null;
+                            meta = { nextCursor: next };
+                            if (!next || seen.has(next) || seen.size >= MAX_TOOL_PAGES - 1)
+                                break;
+                            seen.add(next);
+                            cursor = next;
                         }
-                        list = list.concat(t.tools);
-                        const next = t.nextCursor || null;
-                        meta = { nextCursor: next };
-                        if (!next || seen.has(next) || seen.size >= MAX_TOOL_PAGES - 1)
-                            break;
-                        seen.add(next);
-                        cursor = next;
                     }
                 }
+                catch (e) {
+                    list = [];
+                    bad = true;
+                    listError = String((e && e.message) || e || "tools/list failed").slice(0, 300);
+                } // 1.16.3: a tools/list that throws is the server not answering, not a list that could not be parsed
+            };
+            await readList();
+            if (bad) { // 1.16.5: one retry before classifying; a server mid-deploy often answers the second read with a full (possibly changed) list
+                const first = listError || "the tool list could not be parsed";
+                await new Promise(function (r) { setTimeout(r, opts.listRetryMs ?? 1000); });
+                await readList();
+                if (bad)
+                    listError = listError ? listError + " (also on the first read: " + first.slice(0, 120) + ")" : null;
+                else
+                    meta = Object.assign({}, meta || {}, { retried: "first tools/list read failed: " + first.slice(0, 200) });
             }
-            catch (e) {
-                list = [];
-                bad = true;
-                listError = String((e && e.message) || e || "tools/list failed").slice(0, 300);
-            } // 1.16.3: a tools/list that throws is the server not answering, not a list that could not be parsed
             if (!Array.isArray(list)) {
                 list = [];
                 bad = true;

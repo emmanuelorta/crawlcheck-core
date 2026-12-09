@@ -23,6 +23,7 @@ connect:    the server host is decided with action "connect" (template safe_mcp_
             be unexpired (else the host is decided again); a tool outside the lockfile is refused; with confirm_destructive,
             a tool annotated destructive asks confirm(). Nothing here calls a tool or reads arguments; a refused request is
             never sent."""
+import asyncio
 import inspect
 import time
 from datetime import datetime
@@ -289,8 +290,8 @@ class with_preflight:
     and call_tool run the hooks first. Usable as an async context manager exactly like the session it wraps; the hooks
     are at .preflight."""
 
-    def __init__(self, session, cc, server_url=None, preflight=None, **opts):
-        self._s, self.server_url = session, server_url
+    def __init__(self, session, cc, server_url=None, preflight=None, list_retry_s=1.0, **opts):
+        self._s, self.server_url, self._list_retry_s = session, server_url, list_retry_s
         self.preflight = preflight or McpPreflight(cc, **opts)
         self._tools = {}
 
@@ -307,26 +308,35 @@ class with_preflight:
         await self.preflight.before_connect(self.server_url)
         r = await self._s.initialize(*a, **k)
         if self.preflight.lock or self.preflight.confirm_destructive or self.preflight.tool_receipts != "none":
-            tools, bad, cursor, list_error = [], False, None, None
-            try:   # 1.15.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
-                seen = set()
-                while True:
-                    try:
-                        lt = await (self._s.list_tools(cursor=cursor) if cursor else self._s.list_tools())
-                    except TypeError:
-                        if cursor:   # this session cannot ask for a further page: the list stays incomplete
+            async def read_list():
+                tools, bad, cursor, list_error = [], False, None, None
+                try:   # 1.15.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
+                    seen = set()
+                    while True:
+                        try:
+                            lt = await (self._s.list_tools(cursor=cursor) if cursor else self._s.list_tools())
+                        except TypeError:
+                            if cursor:   # this session cannot ask for a further page: the list stays incomplete
+                                break
+                            raise
+                        raw = getattr(lt, "tools", None) if not isinstance(lt, dict) else lt.get("tools")
+                        cursor = getattr(lt, "nextCursor", None) if not isinstance(lt, dict) else lt.get("nextCursor")
+                        if not isinstance(raw, list):
+                            bad = True
+                        tools.extend(_tool_dict(t) for t in (raw or []))
+                        if bad or not cursor or cursor in seen or len(seen) >= _MAX_TOOL_PAGES - 1:
                             break
-                        raise
-                    raw = getattr(lt, "tools", None) if not isinstance(lt, dict) else lt.get("tools")
-                    cursor = getattr(lt, "nextCursor", None) if not isinstance(lt, dict) else lt.get("nextCursor")
-                    if not isinstance(raw, list):
-                        bad = True
-                    tools.extend(_tool_dict(t) for t in (raw or []))
-                    if bad or not cursor or cursor in seen or len(seen) >= _MAX_TOOL_PAGES - 1:
-                        break
-                    seen.add(cursor)
-            except Exception as e:   # 1.17.1: a list_tools that raises is the server not answering, not a list that could not be parsed
-                tools, bad, list_error = [], True, (str(e) or type(e).__name__)[:300]
+                        seen.add(cursor)
+                except Exception as e:   # 1.17.1: a list_tools that raises is the server not answering, not a list that could not be parsed
+                    tools, bad, list_error = [], True, (str(e) or type(e).__name__)[:300]
+                return tools, bad, cursor, list_error
+            tools, bad, cursor, list_error = await read_list()
+            if bad:   # 1.17.2: one retry before classifying; a server mid-deploy often answers the second read with a full (possibly changed) list
+                first = list_error or "the tool list could not be parsed"
+                await asyncio.sleep(self._list_retry_s or 0)
+                tools, bad, cursor, list_error = await read_list()
+                if bad and list_error:
+                    list_error = list_error + " (also on the first read: " + first[:120] + ")"
             self._tools = {t.get("name"): t for t in tools}
             if self.preflight.lock or self.preflight.confirm_destructive:
                 await self.preflight.after_connect(None if (bad and self.preflight.co) else tools, next_cursor=cursor, list_error=list_error)   # a refusal propagates; the caller's context manager closes the session

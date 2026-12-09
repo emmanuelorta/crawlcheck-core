@@ -34,6 +34,20 @@ class Broken(Session):
     async def list_tools(self): raise RuntimeError("socket hang up")
 
 
+class FlakyOnce(Session):
+    n = 0
+    async def list_tools(self):
+        self.n += 1
+        if self.n == 1: raise RuntimeError("HTTP 502 origin_bad_gateway")
+        return {"tools": self.tools}
+
+
+class BrokenTwice(Session):
+    n = 0
+    async def list_tools(self):
+        self.n += 1; raise RuntimeError("HTTP 502 try %d" % self.n)
+
+
 class NotAList(Session):
     async def list_tools(self): return {"tools": "nope"}
 
@@ -92,6 +106,19 @@ class C(unittest.TestCase):
         self.assertIn("could not be reached", e.exception.why)
         self.assertEqual(recs[0]["events"][0]["class"], "server_unavailable")
         self.assertIn("socket hang up", recs[0]["events"][0]["detail"])
+
+    def test_one_failed_read_is_retried_and_the_second_decides(self):   # 1.17.2
+        recs = []; s = FlakyOnce(changed())
+        w = with_preflight(s, cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", list_retry_s=0, continuity={"mode": "enforce", "on_record": recs.append})
+        run(w.initialize())
+        self.assertEqual(s.n, 2); self.assertEqual(recs[0]["events"][0]["class"], "description_changed"); self.assertEqual(recs[0]["paused_tools"], ["search"])
+
+    def test_two_failed_reads_stay_server_unavailable_with_both_errors(self):   # 1.17.2
+        recs = []; s = BrokenTwice(G["tools_v1"])
+        w = with_preflight(s, cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", list_retry_s=0, continuity={"mode": "enforce", "on_record": recs.append})
+        with self.assertRaises(McpPreflightRefused): run(w.initialize())
+        self.assertEqual(s.n, 2); ev = recs[0]["events"][0]
+        self.assertEqual(ev["class"], "server_unavailable"); self.assertRegex(ev["detail"], r"try 2.*first read: HTTP 502 try 1")
 
     def test_unreadable_list(self):
         recs = []

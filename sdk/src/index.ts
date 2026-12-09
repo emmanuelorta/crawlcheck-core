@@ -376,6 +376,8 @@ export const revokedFor = R.revokedFor as (store: RevocationStore, domain: strin
 export interface McpPreflightOptions extends PreflightOptions, BaselineOptions {
   /** Proceed on warn too (default false). */
   allowWarn?: boolean;
+  /** withPreflight only: milliseconds to wait before reading a failed tools/list once more, before the result is classified (1.16.5). Default 1000. */
+  listRetryMs?: number;
   /** Called on require_confirmation (and, with confirmDestructive, before a destructive tool call); the connect or call proceeds only if it resolves true. */
   confirm?: (receipt: DecisionReceipt & { tool?: string; annotations?: unknown }) => boolean | Promise<boolean>;
   /** An approved lockfile (mcpLock / lockFromTools): the tools the server lists after connecting must match it, and only tools in it may be called. */

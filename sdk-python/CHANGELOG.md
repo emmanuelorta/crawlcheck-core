@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.2 (2026-12-09)
+
+- `with_preflight`: when the wrapper's own `list_tools` read fails during `initialize` (it raises, or the answer is not a list), it is read once more before the result is classified. Set the wait with `list_retry_s` (default 1.0). If the second read succeeds, the check compares that list. If both reads fail, the class is unchanged (`server_unavailable` or `response_malformed`), and `detail` keeps both errors. Same change as @crawlcheck/sdk 1.16.5.
+
 ## 1.17.1 (2026-12-06)
 
 - `with_preflight` with `continuity`: when the wrapper's own `list_tools` raises during `initialize` (the server answered 502, the connection dropped), the record now says `server_unavailable` and keeps the error text in the event's `detail`. Earlier releases recorded `response_malformed` ("the tool list could not be parsed") and dropped the error. A `list_tools` answer that is not a list is still `response_malformed`. Both classes pause by default, so the connect decision is unchanged. `continuity_check` takes a new `list_error` argument.
