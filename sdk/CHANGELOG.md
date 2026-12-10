@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.7 (2026-12-10)
+
+- No code change. The package's maintainer contact is now contact@crawlcheck.io; this release carries it into the package record.
+
 ## 1.16.6 (2026-12-09)
 
 - `withPreflight` with `continuity`: when CrawlCheck's decision refuses the connection, the `decision_refused` event's `detail` now carries why, taken from the signed receipt: its `reason_codes` and, for a connect scoped to an approved tool list, the tool count and `tools_sha256` CrawlCheck read next to the approved one, with the read time. Before, the record said only "decision is block", so a block could not be traced to the list that caused it without the receipt. Prompted by Alex (HISTOR).
