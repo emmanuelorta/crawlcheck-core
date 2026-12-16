@@ -260,3 +260,47 @@ test("real-world file: four named groups drop the two * Allow exceptions", () =>
   d.forEach((g) => assert.equal(g.blocked_count, 2));
   assert.equal(shadowedGroups(parseGroups(fx("robots-drift-sample.txt"))).length, 0, "invisible to the shadowing check");
 });
+
+// 0.6.6: the exact pattern behind the fix. `*` keeps stylesheets open inside a closed folder; the
+// Googlebot group repeats only the Disallow, so Googlebot alone is refused the CSS.
+const WP_CSS = "User-agent: *\nAllow: /wp-content/*.css\nDisallow: /wp-content/\n\nUser-agent: Googlebot\nDisallow: /wp-content/\n";
+test("drift: Googlebot repeats only `Disallow: /wp-content/` and loses `Allow: /wp-content/*.css`", () => {
+  const d = driftedGroups(parseGroups(WP_CSS));
+  assert.equal(d.length, 1);
+  assert.deepEqual(d[0].uas, ["googlebot"]);
+  assert.deepEqual(d[0].blocked, [{ path: "/wp-content/*.css", closed_by: "/wp-content/" }]);
+  assert.deepEqual(d[0].add, ["Allow: /wp-content/*.css"]);
+  assert.equal(shadowedGroups(parseGroups(WP_CSS)).length, 0, "every * Disallow is repeated, so the shadowing check alone is silent");
+  const p = crawlerPolicy(WP_CSS, false, "/wp-content/themes/site/style.css");
+  const gb = p.agents.find((a) => a.ua === "Googlebot"); const bing = p.agents.find((a) => a.ua === "bingbot");
+  assert.equal(gb.allowed, false); assert.equal(gb.rules_drifted, true);
+  assert.equal(bing.allowed, true, "an unnamed crawler falls under * and keeps the exception"); assert.equal(bing.rules_drifted, false);
+  assert.equal(driftedGroups(parseGroups(WP_CSS + "Allow: /wp-content/*.css\n")).length, 0, "repeating the Allow clears it");
+});
+test("both directions in one file: a group can drop a * Disallow and a * Allow at once", () => {
+  const t = "User-agent: *\nAllow: /wp-content/*.css\nDisallow: /wp-content/\nDisallow: /wp-admin/\n\nUser-agent: Googlebot\nDisallow: /wp-content/\n";
+  const p = crawlerPolicy(t, false, "/wp-admin/");
+  assert.deepEqual(p.shadowed.map((s) => [s.uas, s.missing]), [[["googlebot"], ["/wp-admin/"]]], "refuses less: /wp-admin/ is open to Googlebot");
+  assert.deepEqual(p.drift.map((s) => [s.uas, s.blocked.map((b) => b.path)]), [[["googlebot"], ["/wp-content/*.css"]]], "refuses more: CSS is closed to Googlebot");
+  const gb = p.agents.find((a) => a.ua === "Googlebot");
+  assert.equal(gb.rules_shadowed, true); assert.equal(gb.rules_drifted, true);
+});
+test("drift and shadowing combine every group naming the same crawler (RFC 9309 2.2.1)", () => {
+  const split = "User-agent: *\nAllow: /wp-content/*.css\nDisallow: /wp-content/\n\nUser-agent: Googlebot\nDisallow: /wp-content/\n\nUser-agent: googlebot/2.1\nAllow: /wp-content/*.css\n";
+  assert.equal(driftedGroups(parseGroups(split)).length, 0, "the Allow sits in a second Googlebot group");
+  const twice = WP_CSS + "\nUser-agent: Googlebot\nDisallow: /tmp/\n";
+  assert.equal(driftedGroups(parseGroups(twice)).length, 1, "one crawler is reported once");
+  const sh = "User-agent: *\nDisallow: /a/\nDisallow: /b/\n\nUser-agent: GPTBot\nDisallow: /a/\n\nUser-agent: GPTBot\nDisallow: /b/\n";
+  assert.equal(shadowedGroups(parseGroups(sh)).length, 0, "the two GPTBot groups together repeat both * disallows");
+});
+test("shadowing is judged by decision: the group's own Allow can reopen a path its Disallow covers", () => {
+  const s = shadowedGroups(parseGroups("User-agent: *\nDisallow: /wp-admin/\n\nUser-agent: GPTBot\nDisallow: /\nAllow: /wp\n"));
+  assert.equal(s.length, 1, "`Allow: /wp` outranks `Disallow: /`, so /wp-admin/ is open to GPTBot");
+  assert.deepEqual(s[0].missing, ["/wp-admin/"]);
+  assert.equal(shadowedGroups(parseGroups("User-agent: *\nDisallow: /wp-admin/\n\nUser-agent: GPTBot\nDisallow: /\n")).length, 0, "`Disallow: /` covers it");
+});
+test("drift: a wildcard exception is caught when the group closes only part of the folder", () => {
+  const d = driftedGroups(parseGroups("User-agent: *\nAllow: /assets/*.css\nDisallow: /assets/\n\nUser-agent: Googlebot\nDisallow: /assets/x/\n"));
+  assert.equal(d.length, 1);
+  assert.deepEqual(d[0].blocked, [{ path: "/assets/*.css", closed_by: "/assets/x/" }]);
+});

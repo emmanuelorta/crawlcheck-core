@@ -95,12 +95,14 @@ import { crawlerPolicy } from "crawlcheck-core/robots";
 const policy = crawlerPolicy(robotsTxt, /* unreadable */ false, "/wp-admin/");
 policy.agents.find(a => a.ua === "GPTBot");
 // { ua:"GPTBot", label:"OpenAI training and index", role:"train",
-//   allowed:true, allowed_root:true, named:true, rules_shadowed:true }
+//   allowed:true, allowed_root:true, named:true, rules_shadowed:true, rules_drifted:false }
 policy.shadowed;
 // [{ uas:["gptbot"], missing:["/wp-admin/"], missing_count:1, declares_own_rules:false }]
+policy.drift;
+// [] (see "The other direction" below)
 ```
 
-For each of 116 named agents (answer engines, search indexes, training crawlers, tools, social unfurlers, regional engines, and a few retired names still seen in robots.txt files) it reports which user-agent group applies (`named`), whether the given path and the root are allowed under that group, and whether the group **shadows** the `*` rules.
+For each of 116 named agents (answer engines, search indexes, training crawlers, tools, social unfurlers, regional engines, and a few retired names still seen in robots.txt files) it reports which user-agent group applies (`named`), whether the given path and the root are allowed under that group, and whether the group **shadows** a `*` disallow or **drifts** from a `*` allow exception.
 
 ### The shadowing defect
 
@@ -118,18 +120,20 @@ GPTBot no longer sees `Disallow: /wp-admin/`: the `*` group stops applying to it
 
 ### The other direction: a dropped Allow exception
 
-A named group can also block **more** than `*` does. If `*` closes a folder but keeps one path inside it open
+A named group can also block **more** than `*` does, because it does not inherit the `*` group's `Allow` lines either. If `*` closes a folder but keeps the stylesheets inside it open
 
 ```
 User-agent: *
-Allow: /assets/css/
-Disallow: /assets/
+Allow: /wp-content/*.css
+Disallow: /wp-content/
 
 User-agent: Googlebot
-Disallow: /assets/
+Disallow: /wp-content/
 ```
 
-then Googlebot is refused `/assets/css/`, which every other crawler may fetch. Copying the `*` disallows into a named group without its `Allow` lines does exactly this, and the shadowing check cannot see it because nothing was dropped from the disallows. `driftedGroups()` reports each such group with the paths it closes and the `Allow` lines that would reopen them; `crawlerPolicy()` returns them as `drift` and marks each affected agent `rules_drifted:true`. A group that refuses the whole site is a deliberate block and is not reported.
+then Googlebot is refused every `.css` file under `/wp-content/`, which every other crawler may fetch, and it renders the site without its styles. Copying the `*` disallows into a named group without its `Allow` lines does exactly this, and the shadowing check cannot see it because nothing was dropped from the disallows. `driftedGroups()` reports each such group with the paths it closes and the `Allow` lines that would reopen them; `crawlerPolicy()` returns them as `drift` and marks each affected agent `rules_drifted:true`. A group that refuses the whole site is a deliberate block and is not reported.
+
+Both checks compare **decisions**, not rule text: a `*` rule is tested on a path it covers, under the `*` group and under the crawler's own rules, and every group that names the same crawler is combined first (RFC 9309). A group whose own `Allow` reopens a path that its `Disallow` covers is therefore reported, and an `Allow` placed in a second group for the same crawler counts.
 
 | Export | What it does |
 |---|---|
@@ -139,8 +143,8 @@ then Googlebot is refused `/assets/css/`, which every other crawler may fetch. C
 | `starGroup(groups)` | The `*` group, if any |
 | `pathAllowed(group, path)` / `rootAllowed(group)` | RFC 9309 matching (`*` anywhere, trailing `$` anchors the end); longest rule wins; `Allow` beats `Disallow` at equal length |
 | `ruleMatches(rule, path)` / `decide(rules, path)` | The matcher itself, and the decision with the rule that made it |
-| `shadowedGroups(groups)` | Named groups for which a `*` disallow is lost |
-| `driftedGroups(groups)` | Named groups that close a path the `*` group keeps open with an `Allow` exception, with the `Allow` lines to add |
+| `shadowedGroups(groups)` | Named groups that admit a path a `*` disallow refuses (the group refuses less than `*`) |
+| `driftedGroups(groups)` | Named groups that close a path the `*` group keeps open with an `Allow` exception (the group refuses more than `*`), with the `Allow` lines to add |
 | `AGENTS` | The agent table: `[token, label, role]` |
 
 `Crawl-delay`, `Sitemap` and unknown fields are ignored, and percent-encoding is not normalised (rules and paths are compared as written). `Disallow: /` + `Allow: /$` opens the homepage and nothing else.

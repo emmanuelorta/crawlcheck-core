@@ -1,6 +1,6 @@
 {
   "name": "crawlcheck-core",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Dependency-free readers from CrawlCheck for AI-crawler visibility: robots.txt policy per crawler agent, user-agent group shadowing detection, crawler identification and log-line verification against the operators' published IP feeds, the quotable-content reader, and the markdown-negotiation and agent-file probes.",
   "type": "module",
   "main": "src/index.js",
@@ -15,7 +15,8 @@
     "./rows": "./src/rows.js"
   },
   "files": [
-    "src"
+    "src",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node scripts/test-core.mjs"
