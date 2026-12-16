@@ -16,6 +16,7 @@ import json
 from .verify import verify_document, apply_key_policy, LOG_ID
 
 GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+WITNESS_TOKEN_ISSUER = GITHUB_OIDC_ISSUER  # same value; GITHUB_OIDC_ISSUER stays
 GITHUB_OIDC_JWKS = GITHUB_OIDC_ISSUER + "/.well-known/jwks"
 # The witness is recognised by the SHA-256 of two claims GitHub signs into its token: the repository, and the workflow
 # file (job_workflow_ref up to "@refs/heads/"). The token states both in clear; a verifier only has to recognise them.
@@ -215,10 +216,10 @@ def verify_witness_token(token, sth_sha256, jwks):
         return {"ok": False, "why": "unexpected algorithm %s" % h.get("alg")}
     jwk = next((k for k in (jwks or {}).get("keys", []) if k.get("kid") == h.get("kid")), None)
     if not jwk:
-        return {"ok": None, "why": "GitHub no longer publishes key %s; the co-signature cannot be checked now" % h.get("kid"), "claims": c}
+        return {"ok": None, "why": "the token issuer no longer publishes key %s; the co-signature cannot be checked now" % h.get("kid"), "claims": c}
     n, e = int.from_bytes(_b64u(jwk["n"]), "big"), int.from_bytes(_b64u(jwk["e"]), "big")
     if not _rs256_verify(n, e, (parts[0] + "." + parts[1]).encode(), _b64u(parts[2])):
-        return {"ok": False, "why": "GitHub's signature does NOT verify", "claims": c}
+        return {"ok": False, "why": "the token issuer's signature does NOT verify", "claims": c}
     if c.get("iss") != GITHUB_OIDC_ISSUER:
         return {"ok": False, "why": "issuer is %s" % c.get("iss"), "claims": c}
     ref = str(c.get("job_workflow_ref") or "")
@@ -226,11 +227,11 @@ def verify_witness_token(token, sth_sha256, jwks):
     if cut < 1 or _sha256_hex(c.get("repository")) != _WITNESS_REPOSITORY_SHA256 or _sha256_hex(ref[:cut]) != _WITNESS_WORKFLOW_SHA256:
         return {"ok": False, "why": "issued to %s, not the witness workflow" % c.get("job_workflow_ref"), "claims": c}
     if c.get("runner_environment") and c.get("runner_environment") != "github-hosted":
-        return {"ok": False, "why": "not a GitHub-hosted runner", "claims": c}
+        return {"ok": False, "why": "the token was not issued to an independent hosted run", "claims": c}
     aud = c.get("aud") if isinstance(c.get("aud"), list) else [c.get("aud")]
     if "crawlcheck-sth:" + str(sth_sha256) not in aud:
         return {"ok": False, "why": "the token's audience does not name this head", "claims": c}
-    return {"ok": True, "why": "GitHub signed a token for run %s of the witness workflow, audience this head's digest" % c.get("run_id"), "claims": c}
+    return {"ok": True, "why": "the token issuer signed a token for run %s of the witness workflow, audience this head's digest" % c.get("run_id"), "claims": c}
 
 
 def _age_minutes(iso):
@@ -290,12 +291,12 @@ def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=
         sth = doc.get("sth")
         rec = (doc.get("witnesses") or [w])[0]
         keys = jwks if jwks is not None else (fetch_jwks() if fetch_jwks else None)
-        tv = verify_witness_token(rec.get("token"), (sth or {}).get("sha256"), keys) if keys else {"ok": None, "why": "no GitHub key set given"}
+        tv = verify_witness_token(rec.get("token"), (sth or {}).get("sha256"), keys) if keys else {"ok": None, "why": "no issuer key set given"}
         r = log_observe(store, sth, published_kids, key_policy=key_policy) if sth else {"state": "invalid"}
         claims = tv.get("claims") or {}
         witnessed = {"batch": w["batch"], "sha256": (sth or {}).get("sha256"), "at": rec.get("at"), "run_id": claims.get("run_id") or (rec.get("run") or {}).get("run_id"), "token": tv["ok"], "why": tv["why"], "observed": r["state"]}
         if tv["ok"] is False:
-            witnessed["warning"] = "the witness record does not carry a valid GitHub co-signature for this head"
+            witnessed["warning"] = "the witness record does not carry a valid co-signature for this head"
         if tv["ok"] is True and r["state"] != "invalid":
             store["witnessed"] = {"batch": w["batch"], "sha256": sth["sha256"], "at": witnessed["at"], "run_id": witnessed["run_id"]}
         held = [int(k) for k in store["heads"] if int(k) < w["batch"]]
@@ -324,3 +325,14 @@ def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=
     else:
         summary = "consistent: every head this client holds is on one chain" + (" up to the head GitHub's witness co-signed (batch %d)" % witnessed["batch"] if witnessed and witnessed["token"] is True else "")
     return {"consistent": n == 0, "forks": forks, "all_forks": n, "witnessed": witnessed, "unwitnessed": unw, "stale_unwitnessed": stale, "summary": summary}
+
+
+def observer_identity(checks):
+    """1.18.0: whether a second-observer reading's key was bound to a signed run identity. Reads checks["observer_identity"],
+    the current name, and falls back to checks["github_identity"], the deprecated one (served until 2027-06-16). None when absent."""
+    if not isinstance(checks, dict):
+        return None
+    for k in ("observer_identity", "github_identity"):
+        if isinstance(checks.get(k), bool):
+            return checks[k]
+    return None

@@ -1,5 +1,7 @@
 export declare const LOG_ID = "crawlcheck-resolve-log-v1";
 export declare const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+/** The witness token issuer (same value as GITHUB_OIDC_ISSUER, which stays exported). */
+export declare const WITNESS_TOKEN_ISSUER = "https://token.actions.githubusercontent.com";
 /** A new, empty store. It is plain JSON: keep it across runs (a file, any key-value store) so later heads are checked against earlier ones. */
 export declare function newLogStore(): {
     v: number;
@@ -156,3 +158,8 @@ export declare function logCheck(store: any, get: any, opts?: {}): Promise<{
     }[];
     summary: string;
 }>;
+/**
+ * 1.17.0: whether a second-observer reading's key was bound to a signed run identity. Reads checks.observer_identity, the
+ * current name, and falls back to checks.github_identity, the deprecated name (served until 2027-06-16). null when neither is present.
+ */
+export declare function observerIdentity(checks: any): any;

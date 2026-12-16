@@ -348,6 +348,10 @@ export const logGossip = L.logGossip as (store: LogStore, sths: unknown[], opts?
 /** Re-check a saved store against CrawlCheck's keys: forks and heads that are not signed by a published key are dropped. */
 export const logPrune = (L as any).logPrune as (store: LogStore, opts: LogKeyOptions) => Promise<{ forks_dropped: number; heads_dropped: number }>;
 /** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
+export const observerIdentity = L.observerIdentity as (checks: unknown) => boolean | null;
+/** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
+export const WITNESS_TOKEN_ISSUER = L.WITNESS_TOKEN_ISSUER as string;
 export const verifyWitnessToken = L.verifyWitnessToken as (token: string, sthSha256: string, jwks: unknown) => Promise<{ ok: boolean | null; why: string; claims?: JsonObject }>;
 export const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 // ── stapled Resolve / Resolve over DNS (ccr1 records) ──

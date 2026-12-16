@@ -15,6 +15,8 @@
 import { verifyDataDoc, applyKeyPolicy } from "./verify.js";
 export const LOG_ID = "crawlcheck-resolve-log-v1";
 export const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+/** The witness token issuer (same value as GITHUB_OIDC_ISSUER, which stays exported). */
+export const WITNESS_TOKEN_ISSUER = GITHUB_OIDC_ISSUER;
 // The witness is recognised by the SHA-256 of two claims GitHub signs into its token: the repository, and the workflow
 // file (job_workflow_ref up to "@refs/heads/"). The token states both in clear; a verifier only has to recognise them.
 const WITNESS_REPOSITORY_SHA256 = "588fecf96f4ed7df3792e369a5cfd3310eda480924112a9f0b5d9ddb4fe5be75";
@@ -190,7 +192,7 @@ export async function verifyWitnessToken(token, sthSha256, jwks) {
         return { ok: false, why: "unexpected algorithm " + h.alg };
     const jwk = (jwks && jwks.keys || []).find((k) => k.kid === h.kid);
     if (!jwk)
-        return { ok: null, why: "GitHub no longer publishes key " + h.kid + "; the co-signature cannot be checked now", claims: c };
+        return { ok: null, why: "the token issuer no longer publishes key " + h.kid + "; the co-signature cannot be checked now", claims: c };
     let sigOk = false;
     try {
         const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
@@ -200,18 +202,18 @@ export async function verifyWitnessToken(token, sthSha256, jwks) {
         return { ok: null, why: "this runtime cannot verify RS256: " + (e && e.message || e), claims: c };
     }
     if (!sigOk)
-        return { ok: false, why: "GitHub's signature does NOT verify", claims: c };
+        return { ok: false, why: "the token issuer's signature does NOT verify", claims: c };
     if (c.iss !== GITHUB_OIDC_ISSUER)
         return { ok: false, why: "issuer is " + c.iss, claims: c };
     const ref = String(c.job_workflow_ref || ""), cut = ref.indexOf("@refs/heads/");
     if (cut < 1 || await sha256Hex(c.repository) !== WITNESS_REPOSITORY_SHA256 || await sha256Hex(ref.slice(0, cut)) !== WITNESS_WORKFLOW_SHA256)
         return { ok: false, why: "issued to " + c.job_workflow_ref + ", not the witness workflow", claims: c };
     if (c.runner_environment && c.runner_environment !== "github-hosted")
-        return { ok: false, why: "not a GitHub-hosted runner", claims: c };
+        return { ok: false, why: "the token was not issued to an independent hosted run", claims: c };
     const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
     if (!aud.includes("crawlcheck-sth:" + sthSha256))
         return { ok: false, why: "the token's audience does not name this head", claims: c };
-    return { ok: true, why: "GitHub signed a token for run " + c.run_id + " of the witness workflow, audience this head's digest", claims: c };
+    return { ok: true, why: "the token issuer signed a token for run " + c.run_id + " of the witness workflow, audience this head's digest", claims: c };
 }
 /**
  * Online check of a store against the log and its outside witness. get(path) must return parsed JSON from
@@ -257,11 +259,11 @@ export async function logCheck(store, get, opts = {}) {
         const doc = await get("/api/v1/log/sth/" + w.batch);
         const sth = doc && doc.sth, rec = (doc && doc.witnesses || [])[0] || w;
         const jwks = opts.jwks || (opts.fetchJwks ? await opts.fetchJwks() : null);
-        const tv = jwks ? await verifyWitnessToken(rec.token, sth && sth.sha256, jwks) : { ok: null, why: "no GitHub key set given" };
+        const tv = jwks ? await verifyWitnessToken(rec.token, sth && sth.sha256, jwks) : { ok: null, why: "no issuer key set given" };
         const r = sth ? await logObserve(store, sth, o) : { state: "invalid" };
         witnessed = { batch: w.batch, sha256: sth && sth.sha256, at: rec.at || null, run_id: tv.claims ? tv.claims.run_id : (rec.run && rec.run.run_id) || null, token: tv.ok, why: tv.why, observed: r.state };
         if (tv.ok === false)
-            witnessed.warning = "the witness record does not carry a valid GitHub co-signature for this head";
+            witnessed.warning = "the witness record does not carry a valid co-signature for this head";
         if (tv.ok === true && r.state !== "invalid")
             store.witnessed = { batch: w.batch, sha256: sth.sha256, at: witnessed.at, run_id: witnessed.run_id };
         const held = Object.keys(store.heads).map(Number).filter((k) => k < w.batch);
@@ -288,4 +290,17 @@ export async function logCheck(store, get, opts = {}) {
     }
     return { consistent: store.forks.length === 0, forks, all_forks: store.forks.length, witnessed, unwitnessed, stale_unwitnessed: stale,
         summary: store.forks.length ? "SPLIT VIEW: " + store.forks.length + " pair(s) of contradicting signed heads" : stale.length ? "no fork seen, but " + stale.length + " head(s) older than " + (opts.maxUnwitnessedMinutes || 120) + " min are not covered by a witness" : "consistent: every head this client holds is on one chain" + (witnessed && witnessed.token === true ? " up to the head GitHub's witness co-signed (batch " + witnessed.batch + ")" : "") };
+}
+/**
+ * 1.17.0: whether a second-observer reading's key was bound to a signed run identity. Reads checks.observer_identity, the
+ * current name, and falls back to checks.github_identity, the deprecated name (served until 2027-06-16). null when neither is present.
+ */
+export function observerIdentity(checks) {
+    if (!checks || typeof checks !== "object")
+        return null;
+    if (typeof checks.observer_identity === "boolean")
+        return checks.observer_identity;
+    if (typeof checks.github_identity === "boolean")
+        return checks.github_identity;
+    return null;
 }

@@ -243,6 +243,10 @@ export const logGossip = L.logGossip;
 /** Re-check a saved store against CrawlCheck's keys: forks and heads that are not signed by a published key are dropped. */
 export const logPrune = L.logPrune;
 /** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
+export const observerIdentity = L.observerIdentity;
+/** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
+export const WITNESS_TOKEN_ISSUER = L.WITNESS_TOKEN_ISSUER;
 export const verifyWitnessToken = L.verifyWitnessToken;
 export const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 /** Parse a ccr1 record (CrawlCheck-Staple header value or <domain>._v.crawlcheck.io TXT). */

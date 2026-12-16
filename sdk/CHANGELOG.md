@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0 (unreleased)
+
+- `observerIdentity(checks)`: reads `checks.observer_identity`, the new name for whether a second-observer reading's key is bound to a signed run identity, and falls back to `checks.github_identity` (deprecated, served until 2027-06-16).
+- Types: `observer_identity` beside `github_identity` on observation checks.
+- `WITNESS_TOKEN_ISSUER` exported (same value as `GITHUB_OIDC_ISSUER` in log.js, which stays).
+- Witness-token verdict texts name "the token issuer" instead of a vendor. The checks are unchanged.
+
 ## 1.16.7 (2026-12-10)
 
 - No code change. The package's maintainer contact is now contact@crawlcheck.io; this release carries it into the package record.

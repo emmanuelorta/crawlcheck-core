@@ -832,6 +832,10 @@ export declare const logPrune: (store: LogStore, opts: LogKeyOptions) => Promise
     heads_dropped: number;
 }>;
 /** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
+export declare const observerIdentity: (checks: unknown) => boolean | null;
+/** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
+export declare const WITNESS_TOKEN_ISSUER: string;
 export declare const verifyWitnessToken: (token: string, sthSha256: string, jwks: unknown) => Promise<{
     ok: boolean | null;
     why: string;
