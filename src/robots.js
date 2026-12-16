@@ -203,6 +203,43 @@ export function shadowedGroups(groups) {
   return out;
 }
 
+// The other direction. A named group can also block MORE than `*` does: when `*` opens a path inside a
+// closed folder with an Allow (an exception) and the named group closes the folder without repeating
+// that Allow, the named crawler is refused the path every other crawler may fetch. A group that refuses
+// the whole site (its root is closed) is a deliberate block and is not reported; neither are groups that
+// name no agent in AGENTS (counted in `unrecognised_groups`).
+export function driftedGroups(groups) {
+  const star = starGroup(groups);
+  if (!star) return [];
+  const sample = function (p) { return p.replace(/\$$/, "").replace(/\*/g, ""); };
+  const exceptions = (star.rules || []).filter(function (r) {
+    if (!r.allow || r.path === "" || r.path === "/" || r.path === "/*") return false;
+    const p = sample(r.path);
+    // only an exception if, without this Allow, `*` would refuse the path
+    return !decide((star.rules || []).filter(function (x) { return x !== r; }), p).allowed && decide(star.rules, p).allowed;
+  }).map(function (r) { return r.path; });
+  if (!exceptions.length) return [];
+  const known = {};
+  AGENTS.forEach(function (a) { known[String(a[0]).toLowerCase()] = true; });
+  const out = []; let unknownGroups = 0;
+  for (const g of groups || []) {
+    if ((g.uas || []).indexOf("*") > -1) continue;
+    if (!decide(g.rules, "/").allowed) continue;
+    const blocked = [];
+    exceptions.forEach(function (p) {
+      const d = decide(g.rules, sample(p));
+      if (!d.allowed) blocked.push({ path: p, closed_by: d.rule });
+    });
+    if (!blocked.length) continue;
+    const hits = (g.uas || []).filter(function (u) { return known[String(u).toLowerCase()]; });
+    if (!hits.length) { unknownGroups++; continue; }
+    out.push({ uas: hits.slice(0, 6), blocked: blocked.slice(0, 20), blocked_count: blocked.length,
+      add: blocked.slice(0, 20).map(function (b) { return "Allow: " + b.path; }) });
+  }
+  out.unrecognised_groups = unknownGroups;
+  return out;
+}
+
 // Google: "AdsBot ignores the global robots.txt user agent (*)". A wildcard rule does not reach these crawlers; only a
 // group that names them does.
 // Google's special-case crawlers page (dated 2026-09-17, read 2026-11-13) says the same of APIs-Google and
@@ -221,7 +258,11 @@ export function crawlerPolicy(txt, unreadable, path) {
   const shadowed = shadowedGroups(groups);
   const shUas = [];
   shadowed.forEach(function (s2) { s2.uas.forEach(function (u) { if (shUas.indexOf(u) < 0) shUas.push(u); }); });
+  const drift = driftedGroups(groups);
+  const drUas = [];
+  drift.forEach(function (d) { d.uas.forEach(function (u) { if (drUas.indexOf(u) < 0) drUas.push(u); }); });
   return { measured: true, groups: groups.length, path: path || "/", agents: agents.map(function (x) {
-    return Object.assign({}, x, { rules_shadowed: !!x.named && shUas.indexOf(String(x.ua).toLowerCase()) > -1 });
-  }), shadowed: shadowed, shadowed_groups: shadowed.length };
+    const lu = String(x.ua).toLowerCase();
+    return Object.assign({}, x, { rules_shadowed: !!x.named && shUas.indexOf(lu) > -1, rules_drifted: !!x.named && drUas.indexOf(lu) > -1 });
+  }), shadowed: shadowed, shadowed_groups: shadowed.length, drift: drift, drift_groups: drift.length };
 }
