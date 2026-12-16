@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.17.0 (unreleased)
+## 1.17.0 (2026-12-16)
 
 - `observerIdentity(checks)`: reads `checks.observer_identity`, the new name for whether a second-observer reading's key is bound to a signed run identity, and falls back to `checks.github_identity` (deprecated, served until 2027-06-16).
 - Types: `observer_identity` beside `github_identity` on observation checks.

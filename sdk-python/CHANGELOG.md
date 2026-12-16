@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.18.0 (unreleased)
+## 1.18.0 (2026-12-16)
 
 - `observer_identity(checks)`: reads `checks["observer_identity"]`, falling back to the deprecated `checks["github_identity"]` (served until 2027-06-16).
 - `WITNESS_TOKEN_ISSUER`: the witness token's expected issuer.
