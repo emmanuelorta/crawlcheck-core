@@ -185,7 +185,7 @@ export async function verifyWitnessCosig(cosig, batch, sthSha256, opts = {}) {
 /**
  * Online check of a store against the log and its outside witness. get(path) must return parsed JSON from
  * https://crawlcheck.io (the SDK clients pass their own). Steps: observe the current head; fetch the last witnessed
- * head and verify GitHub's co-signature; walk the chain from the witnessed head down to the oldest head this store
+ * head and verify the witness job's co-signature; walk the chain from the witnessed head down to the oldest head this store
  * holds (at most opts.maxWalk batches), observing every link, so any head this client was shown that the witness's
  * chain does not contain surfaces as a fork. Heads newer than the witnessed one are listed as unwitnessed.
  */
@@ -239,7 +239,7 @@ export async function logCheck(store, get, opts = {}) {
     try { await opts.post("/api/v1/log/gossip", { sths: sths.slice(0, 50) }); } catch (e) { }
   }
   return { consistent: store.forks.length === 0, forks, all_forks: store.forks.length, witnessed, unwitnessed, stale_unwitnessed: stale,
-    summary: store.forks.length ? "SPLIT VIEW: " + store.forks.length + " pair(s) of contradicting signed heads" : stale.length ? "no fork seen, but " + stale.length + " head(s) older than " + (opts.maxUnwitnessedMinutes || 120) + " min are not covered by a witness" : "consistent: every head this client holds is on one chain" + (witnessed && witnessed.token === true ? " up to the head GitHub's witness co-signed (batch " + witnessed.batch + ")" : "") };
+    summary: store.forks.length ? "SPLIT VIEW: " + store.forks.length + " pair(s) of contradicting signed heads" : stale.length ? "no fork seen, but " + stale.length + " head(s) older than " + (opts.maxUnwitnessedMinutes || 120) + " min are not covered by a witness" : "consistent: every head this client holds is on one chain" + (witnessed && (witnessed.ok === true || (witnessed.ok === undefined && witnessed.token === true)) ? " up to the head the witness job co-signed (batch " + witnessed.batch + ")" : "") };
 }
 
 /**

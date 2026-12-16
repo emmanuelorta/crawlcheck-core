@@ -146,7 +146,7 @@ export declare function verifyWitnessCosig(cosig: any, batch: any, sthSha256: an
 /**
  * Online check of a store against the log and its outside witness. get(path) must return parsed JSON from
  * https://crawlcheck.io (the SDK clients pass their own). Steps: observe the current head; fetch the last witnessed
- * head and verify GitHub's co-signature; walk the chain from the witnessed head down to the oldest head this store
+ * head and verify the witness job's co-signature; walk the chain from the witnessed head down to the oldest head this store
  * holds (at most opts.maxWalk batches), observing every link, so any head this client was shown that the witness's
  * chain does not contain surfaces as a fork. Heads newer than the witnessed one are listed as unwitnessed.
  */

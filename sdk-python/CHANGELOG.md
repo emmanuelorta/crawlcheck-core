@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1 (2026-12-16)
+
+- `log_check` summary names the witness job, not a vendor, and reports "up to the head the witness job co-signed" when the record passed (`witnessed.ok`), not on the token alone. Docstrings reworded the same way. No change to what is checked.
+
 ## 1.19.0 (2026-12-16)
 
 - The witness job now co-signs each head with its own Ed25519 key, pinned in this release and published, signed, at `https://crawlcheck.io/api/v1/log/witness/key`. `log_check` verifies that co-signature (`witnessed.cosig`) and compares the published key with the pinned one.

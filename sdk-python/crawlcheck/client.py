@@ -14,7 +14,7 @@ from . import log as _log
 from .staple import staple_check, staple_from_headers
 from .revocations import new_revocation_store, apply_revocations, revoked_for
 
-VERSION = "1.19.0"
+VERSION = "1.19.1"
 ACTIONS = ("read", "cite", "connect", "transact", "administer")
 
 
@@ -564,7 +564,7 @@ class CrawlCheck:
 
     # --- split-view detection (1.0.5) ---
     def log_check(self, report=True, max_walk=200, max_unwitnessed_minutes=120):
-        """The current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every
+        """The current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every
         head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report=False."""
         def jwks():
             with urllib.request.urlopen(urllib.request.Request(_log.GITHUB_OIDC_JWKS, headers={"user-agent": "crawlcheck-python/" + VERSION}), timeout=self.timeout) as r:

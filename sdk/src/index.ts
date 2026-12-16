@@ -347,7 +347,7 @@ export const logHeads = L.logHeads as (store: LogStore, limit?: number) => LogHe
 export const logGossip = L.logGossip as (store: LogStore, sths: unknown[], opts?: LogKeyOptions) => Promise<{ forks: LogFork[]; results: (LogObservation & { batch: number; sha256: string })[] }>;
 /** Re-check a saved store against CrawlCheck's keys: forks and heads that are not signed by a published key are dropped. */
 export const logPrune = (L as any).logPrune as (store: LogStore, opts: LogKeyOptions) => Promise<{ forks_dropped: number; heads_dropped: number }>;
-/** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** Verify the witness job's earlier identity token (RS256 JWT) whose audience is crawlcheck-sth:<head sha256>. */
 /** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
 export const observerIdentity = L.observerIdentity as (checks: unknown) => boolean | null;
 /** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
@@ -457,7 +457,7 @@ export class CrawlCheckError extends Error {
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export const SDK_VERSION = "1.19.0";
+export const SDK_VERSION = "1.19.1";
 const SDK_UNNAMED = "unnamed-sdk-client";
 let sdkWarned = false;
 function sdkDefaultAgent(): string {

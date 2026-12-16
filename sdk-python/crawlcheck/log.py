@@ -3,7 +3,7 @@
 A log that shows one client a different history than another has to sign two heads for one batch, or a head that does
 not chain to the one before. A store keeps every signed tree head a client sees and checks each new one against its
 neighbours; clients swap heads (log_heads / log_gossip); and log_check walks the chain from the head an outside witness
-co-signed (a GitHub Actions OIDC token whose audience is the head's digest, signed by GitHub's key) down to the heads
+co-signed (the witness job's own Ed25519 key, pinned here and published at /api/v1/log/witness/key) down to the heads
 this client holds. A fork carries both signed heads: two documents with CrawlCheck's own signature that cannot both be true.
 That holds only for heads checked against CrawlCheck's keys: pass published_kids or key_policy to every call (the
 CrawlCheck client does). A head that is not signed by a published key is ignored: never kept, never part of a fork.
@@ -379,7 +379,7 @@ def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=
     elif stale:
         summary = "no fork seen, but %d head(s) older than %d min are not covered by a witness" % (len(stale), max_unwitnessed_minutes)
     else:
-        summary = "consistent: every head this client holds is on one chain" + (" up to the head GitHub's witness co-signed (batch %d)" % witnessed["batch"] if witnessed and witnessed["token"] is True else "")
+        summary = "consistent: every head this client holds is on one chain" + (" up to the head the witness job co-signed (batch %d)" % witnessed["batch"] if witnessed and witnessed.get("ok") is True else "")
     return {"consistent": n == 0, "forks": forks, "all_forks": n, "witnessed": witnessed, "unwitnessed": unw, "stale_unwitnessed": stale, "summary": summary}
 
 
