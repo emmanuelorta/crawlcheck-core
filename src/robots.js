@@ -178,11 +178,16 @@ export function rootAllowed(g) {
 // named crawler never inherits anything from `*`. Groups that name no agent in AGENTS are counted in
 // `unrecognised_groups`, not reported.
 function tokenOf(u) { return String(u).toLowerCase().replace(/\/.*$/, "").trim(); }
-// Paths a rule covers: `*` read as nothing and as two path segments; a trailing `$` dropped.
+// Paths a rule covers, in this order: the rule itself with `*` read as nothing; with `*` read as two
+// path segments (wildcard rules only); and one path inside the rule (rules without a trailing `$`), so
+// that a rule is never judged only at its own bare path. Without that last sample, `Disallow: /` read
+// beside `Allow: /$` was tested at `/` alone, where `/$` opens it, and an allowlist group that drops
+// the site-wide Disallow went unreported.
 function samplePaths(rule) {
-  const b = String(rule).replace(/\$$/, "");
-  const out = [b.replace(/\*/g, "")];
+  const r = String(rule); const b = r.replace(/\$$/, ""); const bare = b.replace(/\*/g, "");
+  const out = [bare];
   if (b.indexOf("*") > -1) out.push(b.replace(/\*/g, "x/x"));
+  if (r.charAt(r.length - 1) !== "$") out.push(bare + "x");
   return out;
 }
 function namedTokens(groups) {
@@ -201,18 +206,25 @@ function namedTokens(groups) {
 // rules or null. Each crawler is reported once, under the first group that names it.
 function compareGroups(groups, judge) {
   const nt = namedTokens(groups); const seen = {};
+  // crawlers whose combined rules are the same rule lines get the same finding: judge each set once
+  const ids = new Map(); const memo = {};
+  const judged = function (rules) {
+    const key = rules.map(function (r) { if (!ids.has(r)) ids.set(r, ids.size); return ids.get(r); }).join(",");
+    if (!Object.prototype.hasOwnProperty.call(memo, key)) memo[key] = judge(rules);
+    return memo[key];
+  };
   const out = []; let unknownGroups = 0;
   for (const g of groups || []) {
     if ((g.uas || []).indexOf("*") > -1) continue;
     const toks = []; (g.uas || []).forEach(function (u) { const t = tokenOf(u); if (t && toks.indexOf(t) < 0) toks.push(t); });
     const hits = []; let finding = null; let unknownHit = false;
     toks.forEach(function (t) {
-      const f = judge(nt.rules[t] || []); if (!f) return;
+      const f = judged(nt.rules[t] || []); if (!f) return;
       if (!nt.known[t]) { unknownHit = true; return; }
       if (seen[t]) return;
       seen[t] = true; hits.push(t); if (!finding) finding = f;
     });
-    if (hits.length) out.push(Object.assign({ uas: hits.slice(0, 6) }, finding));
+    if (hits.length) out.push(Object.assign({ uas: hits }, finding));
     else if (unknownHit && !toks.some(function (t) { return nt.known[t]; })) unknownGroups++;
   }
   out.unrecognised_groups = unknownGroups;
@@ -227,15 +239,20 @@ export function shadowedGroups(groups) {
   const star = starGroup(groups);
   if (!star) return [];
   const sr = star.rules || [];
-  const starDis = [];
-  sr.forEach(function (r) { if (!r.allow && r.path !== "" && starDis.indexOf(r.path) < 0) starDis.push(r.path); });
+  const starDis = []; const refused = {};
+  sr.forEach(function (r) {
+    if (r.allow || r.path === "" || Object.prototype.hasOwnProperty.call(refused, r.path)) return;
+    starDis.push(r.path);
+    // the paths inside this rule that `*` refuses; the same for every crawler
+    refused[r.path] = samplePaths(r.path).filter(function (s) { return !decide(sr, s).allowed; });
+  });
   if (!starDis.length) return [];
   return compareGroups(groups, function (rules) {
     const own = rules.filter(function (r) { return !r.allow && r.path !== ""; });
     const exact = rules.filter(function (r) { return r.allow && r.path !== "" && r.path !== "/" && r.path !== "/*"; }).map(function (r) { return r.path; });
     const missing = starDis.filter(function (p) {
       if (exact.indexOf(p) > -1) return false;
-      return samplePaths(p).some(function (s) { return !decide(sr, s).allowed && decide(rules, s).allowed; });
+      return refused[p].some(function (s) { return decide(rules, s).allowed; });
     });
     if (!missing.length) return null;
     return { missing: missing.slice(0, 20), missing_count: missing.length, declares_own_rules: own.length > 0 };
@@ -297,8 +314,11 @@ export function crawlerPolicy(txt, unreadable, path) {
   const drift = driftedGroups(groups);
   const drUas = [];
   drift.forEach(function (d) { d.uas.forEach(function (u) { if (drUas.indexOf(u) < 0) drUas.push(u); }); });
-  return { measured: true, groups: groups.length, path: path || "/", agents: agents.map(function (x) {
+  const out = agents.map(function (x) {
     const lu = String(x.ua).toLowerCase();
     return Object.assign({}, x, { rules_shadowed: !!x.named && shUas.indexOf(lu) > -1, rules_drifted: !!x.named && drUas.indexOf(lu) > -1 });
-  }), shadowed: shadowed, shadowed_groups: shadowed.length, drift: drift, drift_groups: drift.length };
+  });
+  return { measured: true, groups: groups.length, path: path || "/", agents: out,
+    shadowed: shadowed, shadowed_groups: shadowed.length, shadowed_agents: out.filter(function (x) { return x.rules_shadowed; }).length,
+    drift: drift, drift_groups: drift.length, drift_agents: out.filter(function (x) { return x.rules_drifted; }).length };
 }

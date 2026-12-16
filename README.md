@@ -133,7 +133,7 @@ Disallow: /wp-content/
 
 then Googlebot is refused every `.css` file under `/wp-content/`, which every other crawler may fetch, and it renders the site without its styles. Copying the `*` disallows into a named group without its `Allow` lines does exactly this, and the shadowing check cannot see it because nothing was dropped from the disallows. `driftedGroups()` reports each such group with the paths it closes and the `Allow` lines that would reopen them; `crawlerPolicy()` returns them as `drift` and marks each affected agent `rules_drifted:true`. A group that refuses the whole site is a deliberate block and is not reported.
 
-Both checks compare **decisions**, not rule text: a `*` rule is tested on a path it covers, under the `*` group and under the crawler's own rules, and every group that names the same crawler is combined first (RFC 9309). A group whose own `Allow` reopens a path that its `Disallow` covers is therefore reported, and an `Allow` placed in a second group for the same crawler counts.
+Both checks compare **decisions**, not rule text: a `*` rule is tested at its own path and at a path inside it, under the `*` group and under the crawler's own rules, and every group that names the same crawler is combined first (RFC 9309). A group whose own `Allow` reopens a path that its `Disallow` covers is therefore reported, an `Allow` placed in a second group for the same crawler counts, and an exact-path `Allow` such as `Allow: /$` beside `Disallow: /` does not hide an allowlist group that drops the `Disallow`. Every crawler in a reported group is listed in `uas`, and `crawlerPolicy()` gives the number of flagged agents as `shadowed_agents` and `drift_agents`.
 
 | Export | What it does |
 |---|---|

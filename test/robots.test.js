@@ -304,3 +304,31 @@ test("drift: a wildcard exception is caught when the group closes only part of t
   assert.equal(d.length, 1);
   assert.deepEqual(d[0].blocked, [{ path: "/assets/*.css", closed_by: "/assets/x/" }]);
 });
+
+// 0.6.7: every crawler in a group is listed and flagged (the list was cut at 6).
+const EIGHT = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User", "Claude-SearchBot", "PerplexityBot", "Perplexity-User"];
+test("a group naming 8 crawlers lists and flags all 8, for shadowing and for drift", () => {
+  const sh = crawlerPolicy("User-agent: *\nDisallow: /private/\n\n" + EIGHT.map((u) => "User-agent: " + u).join("\n") + "\nAllow: /\n", false, "/");
+  assert.equal(sh.shadowed[0].uas.length, 8);
+  assert.equal(sh.agents.filter((a) => a.rules_shadowed).length, 8);
+  assert.equal(sh.shadowed_agents, 8);
+  const dr = crawlerPolicy("User-agent: *\nAllow: /wp-content/*.css\nDisallow: /wp-content/\n\n" + EIGHT.map((u) => "User-agent: " + u).join("\n") + "\nDisallow: /wp-content/\n", false, "/");
+  assert.equal(dr.drift[0].uas.length, 8);
+  assert.equal(dr.drift_agents, 8);
+});
+
+// 0.6.7: a `*` rule is also tested at a path inside it, so an exact-path Allow (`Allow: /$`) cannot hide it.
+test("`* Disallow: /` + `Allow: /$`: an allowlist group is shadowed, the same as without `Allow: /$`", () => {
+  const allow = "\nUser-agent: GPTBot\nAllow: /\n";
+  const withHome = shadowedGroups(parseGroups("User-agent: *\nDisallow: /\nAllow: /$\n" + allow));
+  const without = shadowedGroups(parseGroups("User-agent: *\nDisallow: /\n" + allow));
+  assert.deepEqual(withHome.map((g) => [g.uas, g.missing]), [[["gptbot"], ["/"]]]);
+  assert.deepEqual(withHome.map((g) => [g.uas, g.missing]), without.map((g) => [g.uas, g.missing]));
+  assert.equal(shadowedGroups(parseGroups("User-agent: *\nDisallow: /\nAllow: /$\n\nUser-agent: GPTBot\nDisallow: /\nAllow: /$\n")).length, 0, "a group that repeats both lines is not shadowed");
+  assert.equal(driftedGroups(parseGroups("User-agent: *\nDisallow: /\nAllow: /$\n\nUser-agent: GPTBot\nDisallow: /\n")).length, 0, "`Allow: /$` opens only the homepage; refusing the whole site is not drift");
+});
+test("an exact-path `*` Allow (`/checkout/$`) does not hide the `*` Disallow of the folder", () => {
+  const s = shadowedGroups(parseGroups("User-agent: *\nDisallow: /checkout/\nAllow: /checkout/$\n\nUser-agent: Amazonbot\nDisallow: /other/\n"));
+  assert.deepEqual(s.map((g) => [g.uas, g.missing]), [[["amazonbot"], ["/checkout/"]]], "/checkout/x is refused by * and admitted to Amazonbot");
+  assert.equal(shadowedGroups(parseGroups("User-agent: *\nDisallow: /checkout/\nAllow: /checkout/$\n\nUser-agent: Amazonbot\nDisallow: /checkout/\n")).length, 0);
+});
