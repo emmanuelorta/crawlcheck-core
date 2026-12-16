@@ -44,7 +44,7 @@ export const BOT_FEED_OF = {
   "Googlebot": "google", "Google-Extended": "google",
   "Bingbot": "bing", "Applebot": "apple", "Applebot-Extended": "apple",
   "DuckDuckBot": "duckduckgo", "MistralAI-User": "mistral_user", "AhrefsBot": "ahrefs",   // cd4: operators that publish range files
-  "Amazonbot": "amazon", "Amzn-SearchBot": "amazon_search",   // amzv1, amzv2: was "publishes no IP range feed" - 45,043 claimed hits, all unverifiable, from a Cloudflare network
+  "Amazonbot": "amazon", "Amzn-SearchBot": "amazon_search",   // amzv1, amzv2: was "publishes no IP range feed" - 45,043 claimed hits, all unverifiable
   // GOOGLE'S USER-TRIGGERED TRAFFIC (build 582). user-triggered-fetchers-google.json was fetched every
   // day and mapped to no bot, so none of it could ever verify, and Google-Agent's own feed was not
   // fetched at all. Google says Google-Agent uses user-triggered-agents.json; the other fetchers are

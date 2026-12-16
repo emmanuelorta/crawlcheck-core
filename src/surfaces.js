@@ -1,7 +1,7 @@
 // crawlcheck-core / surfaces.js
 // The agent-surface probes from CrawlCheck (crawlcheck.io), extracted verbatim
 // from the production scanner. ESM, no dependencies. These are the only fetching
-// functions in the package; they use the global fetch (Node 20+, Workers, Deno).
+// functions in the package; they use the global fetch (Node 20+ and any runtime with fetch).
 //
 // THE ACCEPT TRAP, which is why this module exists.
 // A scanner's Accept header is part of its identity, and getting it wrong makes
@@ -165,7 +165,7 @@ export const looksHtml = (body, ctype) => {
 
 // ── agent surfaces ────────────────────────────────────────────────────────
 // Five extra requests, capped and non-fatal. Deliberately NOT a probe per
-// standard: DNS-AID needs a DNSSEC-signed SVCB lookup a Worker cannot make,
+// standard: DNS-AID needs a DNSSEC-signed SVCB lookup a fetch-only runtime cannot make,
 // and the OAuth/commerce documents are only meaningful once something on the
 // site indicates there is an API or a checkout to protect. Guessing at those
 // costs requests and buys nothing.
