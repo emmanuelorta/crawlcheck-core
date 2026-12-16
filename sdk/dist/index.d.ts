@@ -983,6 +983,37 @@ export declare const withPreflight: <C extends {
 };
 /** The server URL a transport will talk to, if it exposes one (Streamable HTTP and SSE transports do). */
 export declare const transportUrl: (transport: unknown) => string | null;
+/** 1.17.0: DPoP (RFC 9449). A key pair whose public half is bound to an OAuth access token: the token then works only with
+ * a fresh proof signed by this key on every call, so a copied token is useless without the private key. */
+export interface DpopKey {
+    readonly alg: "ES256" | "EdDSA";
+    /** The public key as a JWK (no private members). */
+    readonly publicJwk: JsonWebKey;
+    /** RFC 7638 SHA-256 thumbprint of the public key, base64url: what the server records as cnf.jkt. */
+    readonly jkt: string;
+    /** A DPoP proof JWT for one request: method, URL (query and fragment are dropped) and, on API calls, the access token (ath). */
+    proof(method: string, url: string, accessToken?: string): Promise<string>;
+}
+/** Make a DPoP key: ES256 (P-256, default) or EdDSA (Ed25519). The private key is created non-extractable and never leaves this object. */
+export declare function dpopKey(alg?: "ES256" | "EdDSA"): Promise<DpopKey>;
+export interface OAuthToken {
+    access_token: string;
+    token_type: "Bearer" | "DPoP";
+    expires_in: number;
+    scope: string;
+}
+/** Step 3 of the OAuth flow (https://crawlcheck.io/docs/api#oauth): exchange an authorization code for an access token.
+ * With `dpop`, the token comes back bound to that key (token_type "DPoP"); pass the same key to new CrawlCheck({ accessToken, dpop }). */
+export declare function exchangeCode(o: {
+    code: string;
+    codeVerifier: string;
+    clientId: string;
+    redirectUri: string;
+    dpop?: DpopKey;
+    base?: string;
+    fetch?: typeof fetch;
+    idempotencyKey?: string;
+}): Promise<OAuthToken>;
 export interface ClientOptions {
     /** Licence key (cc_ + 32 hex). Without one, licence-gated fields come back withheld, exactly as on the website. */
     key?: string;
@@ -1000,6 +1031,10 @@ export interface ClientOptions {
     revocationStore?: RevocationStore;
     /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
     privateLookups?: boolean;
+    /** 1.17.0: an OAuth access token from exchangeCode(), sent as Authorization (used only when no licence key is set). */
+    accessToken?: string;
+    /** 1.17.0: the DPoP key the access token is bound to. Every request then carries Authorization: DPoP <token> and a fresh proof. */
+    dpop?: DpopKey;
 }
 export declare class CrawlCheckError extends Error {
     readonly status: number;
@@ -1019,6 +1054,8 @@ export interface ConformanceResult {
 export declare class CrawlCheck {
     readonly base: string;
     private readonly key?;
+    private readonly token?;
+    private readonly dpop?;
     private readonly f;
     private readonly extra;
     /** The transparency-log store this client checks every signed tree head against. Persist it (JSON) between runs. */

@@ -12,6 +12,7 @@ from .staple import parse_staple, staple_check, staple_from_headers
 from .mcp import McpPreflight, McpPreflightRefused, with_preflight
 from .continuity_gate import ContinuityGate, ContinuityRefused
 from .revocations import new_revocation_store, apply_revocations, revoked_for
+from .dpop import DpopKey, exchange_code
 from .tools import agent_tools, tools_for
 from .log import new_log_store, log_observe, log_observe_answer, log_heads, log_gossip, log_check, log_prune, verify_witness_token
 

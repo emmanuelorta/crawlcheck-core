@@ -265,6 +265,61 @@ export const mcpPreflight = M.mcpPreflight;
 export const withPreflight = M.withPreflight;
 /** The server URL a transport will talk to, if it exposes one (Streamable HTTP and SSE transports do). */
 export const transportUrl = M.transportUrl;
+const dpB64u = (b) => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i++)
+    s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const dpSubtle = () => { const c = globalThis.crypto; if (!c || !c.subtle)
+    throw new Error("DPoP needs WebCrypto (globalThis.crypto.subtle): Node 20+ and every current browser have it"); return c.subtle; };
+const dpUuid = () => { const c = globalThis.crypto; if (c && typeof c.randomUUID === "function")
+    return c.randomUUID(); const b = new Uint8Array(16); c.getRandomValues(b); return dpB64u(b); };
+/** Make a DPoP key: ES256 (P-256, default) or EdDSA (Ed25519). The private key is created non-extractable and never leaves this object. */
+export async function dpopKey(alg = "ES256") {
+    const sub = dpSubtle();
+    const gen = alg === "ES256" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "Ed25519" };
+    const sig = alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "Ed25519" };
+    const kp = await sub.generateKey(gen, false, ["sign", "verify"]);
+    const j = await sub.exportKey("jwk", kp.publicKey);
+    const publicJwk = alg === "ES256" ? { kty: "EC", crv: j.crv, x: j.x, y: j.y } : { kty: "OKP", crv: j.crv, x: j.x };
+    const tp = alg === "ES256" ? JSON.stringify({ crv: j.crv, kty: "EC", x: j.x, y: j.y }) : JSON.stringify({ crv: j.crv, kty: "OKP", x: j.x });
+    const jkt = dpB64u(await sub.digest("SHA-256", new TextEncoder().encode(tp)));
+    const enc = (o) => dpB64u(new TextEncoder().encode(JSON.stringify(o)));
+    return {
+        alg, publicJwk, jkt,
+        async proof(method, url, accessToken) {
+            const u = new URL(url);
+            const htu = u.protocol + "//" + u.host + u.pathname;
+            const claims = { jti: dpUuid(), htm: method.toUpperCase(), htu, iat: Math.floor(Date.now() / 1000) };
+            if (accessToken)
+                claims.ath = dpB64u(await sub.digest("SHA-256", new TextEncoder().encode(accessToken)));
+            const si = enc({ typ: "dpop+jwt", alg, jwk: publicJwk }) + "." + enc(claims);
+            return si + "." + dpB64u(await sub.sign(sig, kp.privateKey, new TextEncoder().encode(si)));
+        },
+    };
+}
+/** Step 3 of the OAuth flow (https://crawlcheck.io/docs/api#oauth): exchange an authorization code for an access token.
+ * With `dpop`, the token comes back bound to that key (token_type "DPoP"); pass the same key to new CrawlCheck({ accessToken, dpop }). */
+export async function exchangeCode(o) {
+    const base = (o.base ?? "https://crawlcheck.io").replace(/\/+$/, ""), url = base + "/oauth/token", f = o.fetch ?? globalThis.fetch;
+    const h = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+    if (o.dpop)
+        h["dpop"] = await o.dpop.proof("POST", url);
+    if (o.idempotencyKey)
+        h["idempotency-key"] = o.idempotencyKey;
+    const body = new URLSearchParams({ grant_type: "authorization_code", client_id: o.clientId, code: o.code, redirect_uri: o.redirectUri, code_verifier: o.codeVerifier }).toString();
+    const r = await f(url, { method: "POST", headers: h, body });
+    const t = await r.text();
+    let j;
+    try {
+        j = JSON.parse(t);
+    }
+    catch {
+        j = t;
+    }
+    if (!r.ok)
+        throw new CrawlCheckError(r.status, "/oauth/token", j);
+    if (o.dpop && j.token_type !== "DPoP")
+        throw new Error("CrawlCheck returned a " + j.token_type + " token although a DPoP proof was sent");
+    return j;
+}
 export class CrawlCheckError extends Error {
     status;
     body;
@@ -283,6 +338,8 @@ export class CrawlCheckError extends Error {
 export class CrawlCheck {
     base;
     key;
+    token;
+    dpop;
     f;
     extra;
     /** The transparency-log store this client checks every signed tree head against. Persist it (JSON) between runs. */
@@ -294,6 +351,8 @@ export class CrawlCheck {
     constructor(opts = {}) {
         this.base = (opts.base ?? "https://crawlcheck.io").replace(/\/+$/, "");
         this.key = opts.key;
+        this.token = opts.accessToken;
+        this.dpop = opts.dpop;
         this.extra = opts.headers ?? {};
         this.log = opts.logStore ?? newLogStore();
         this.revocations = opts.revocationStore ?? newRevocationStore();
@@ -785,6 +844,12 @@ export class CrawlCheck {
         const h = Object.assign({ accept: "application/json" }, this.extra);
         if (this.key)
             h["x-crawlcheck-key"] = this.key;
+        else if (this.token && this.dpop) {
+            h["authorization"] = "DPoP " + this.token;
+            h["dpop"] = await this.dpop.proof(method, u.toString(), this.token);
+        }
+        else if (this.token)
+            h["authorization"] = "Bearer " + this.token;
         if (body !== undefined)
             h["content-type"] = "application/json";
         const r = await this.f(u.toString(), { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });

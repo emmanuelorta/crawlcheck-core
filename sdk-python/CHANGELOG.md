@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.17.0 (unreleased, branch dpop1)
+- DPoP (RFC 9449): `DpopKey()` (Ed25519, pure Python), `exchange_code(..., dpop=key)` binds the OAuth token to the key, and `CrawlCheck(access_token=..., dpop=key)` sends `Authorization: DPoP <token>` with a fresh proof on every call. Without `dpop` an access token is sent as Bearer; a licence key still takes precedence. No new dependency.
+
 ## 1.17.3 (2026-12-09)
 
 - `with_preflight` with `continuity`: a refused connect decision's `decision_refused` event now carries the receipt's `reason_codes` and, for a scoped connect, the tool count and `tools_sha256` CrawlCheck read next to the approved one. Same change as @crawlcheck/sdk 1.16.6.

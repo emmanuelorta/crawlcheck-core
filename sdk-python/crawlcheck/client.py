@@ -181,8 +181,11 @@ def _no_redirect_request(method, url, headers, data, timeout):
 class CrawlCheck:
     """client = CrawlCheck(key=None)   # a licence key is optional; it unlocks full findings for licensed domains"""
 
-    def __init__(self, key=None, base="https://crawlcheck.io", timeout=30, log_store=None, revocation_store=None, private_lookups=False, headers=None):
+    def __init__(self, key=None, base="https://crawlcheck.io", timeout=30, log_store=None, revocation_store=None, private_lookups=False, headers=None, access_token=None, dpop=None):
         self.key, self.base, self.timeout = key, base.rstrip("/"), timeout
+        # 1.17.0: an OAuth access token (used only when no licence key is set); with dpop= (a DpopKey) every request carries
+        # Authorization: DPoP <token> and a fresh DPoP proof.
+        self.access_token, self.dpop = access_token, dpop
         self.headers = dict(headers or {})   # extra headers for every request to CrawlCheck (same as the JS client's headers option)
         self._kids = None
         self._kp = None   # (read time, key policy)
@@ -207,6 +210,11 @@ class CrawlCheck:
         h.update({str(k).lower(): v for k, v in self.headers.items()})
         if self.key:
             h["x-crawlcheck-key"] = self.key
+        elif self.access_token and self.dpop is not None:
+            h["authorization"] = "DPoP " + self.access_token
+            h["dpop"] = self.dpop.proof(method, url, self.access_token)
+        elif self.access_token:
+            h["authorization"] = "Bearer " + self.access_token
         data = None
         if body is not None:
             data = json.dumps(body).encode()

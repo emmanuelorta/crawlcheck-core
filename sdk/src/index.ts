@@ -410,6 +410,58 @@ export const withPreflight = M.withPreflight as <C extends { connect: (...a: any
 /** The server URL a transport will talk to, if it exposes one (Streamable HTTP and SSE transports do). */
 export const transportUrl = M.transportUrl as (transport: unknown) => string | null;
 
+/** 1.17.0: DPoP (RFC 9449). A key pair whose public half is bound to an OAuth access token: the token then works only with
+ * a fresh proof signed by this key on every call, so a copied token is useless without the private key. */
+export interface DpopKey {
+  readonly alg: "ES256" | "EdDSA";
+  /** The public key as a JWK (no private members). */
+  readonly publicJwk: JsonWebKey;
+  /** RFC 7638 SHA-256 thumbprint of the public key, base64url: what the server records as cnf.jkt. */
+  readonly jkt: string;
+  /** A DPoP proof JWT for one request: method, URL (query and fragment are dropped) and, on API calls, the access token (ath). */
+  proof(method: string, url: string, accessToken?: string): Promise<string>;
+}
+const dpB64u = (b: ArrayBuffer | Uint8Array): string => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const dpSubtle = (): SubtleCrypto => { const c = (globalThis as any).crypto; if (!c || !c.subtle) throw new Error("DPoP needs WebCrypto (globalThis.crypto.subtle): Node 20+ and every current browser have it"); return c.subtle; };
+const dpUuid = (): string => { const c = (globalThis as any).crypto; if (c && typeof c.randomUUID === "function") return c.randomUUID(); const b = new Uint8Array(16); c.getRandomValues(b); return dpB64u(b); };
+/** Make a DPoP key: ES256 (P-256, default) or EdDSA (Ed25519). The private key is created non-extractable and never leaves this object. */
+export async function dpopKey(alg: "ES256" | "EdDSA" = "ES256"): Promise<DpopKey> {
+  const sub = dpSubtle();
+  const gen: any = alg === "ES256" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "Ed25519" };
+  const sig: any = alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "Ed25519" };
+  const kp = await sub.generateKey(gen, false, ["sign", "verify"]) as CryptoKeyPair;
+  const j = await sub.exportKey("jwk", kp.publicKey);
+  const publicJwk: JsonWebKey = alg === "ES256" ? { kty: "EC", crv: j.crv, x: j.x, y: j.y } : { kty: "OKP", crv: j.crv, x: j.x };
+  const tp = alg === "ES256" ? JSON.stringify({ crv: j.crv, kty: "EC", x: j.x, y: j.y }) : JSON.stringify({ crv: j.crv, kty: "OKP", x: j.x });
+  const jkt = dpB64u(await sub.digest("SHA-256", new TextEncoder().encode(tp)));
+  const enc = (o: unknown) => dpB64u(new TextEncoder().encode(JSON.stringify(o)));
+  return {
+    alg, publicJwk, jkt,
+    async proof(method: string, url: string, accessToken?: string): Promise<string> {
+      const u = new URL(url); const htu = u.protocol + "//" + u.host + u.pathname;
+      const claims: Record<string, unknown> = { jti: dpUuid(), htm: method.toUpperCase(), htu, iat: Math.floor(Date.now() / 1000) };
+      if (accessToken) claims.ath = dpB64u(await sub.digest("SHA-256", new TextEncoder().encode(accessToken)));
+      const si = enc({ typ: "dpop+jwt", alg, jwk: publicJwk }) + "." + enc(claims);
+      return si + "." + dpB64u(await sub.sign(sig, kp.privateKey, new TextEncoder().encode(si)));
+    },
+  };
+}
+export interface OAuthToken { access_token: string; token_type: "Bearer" | "DPoP"; expires_in: number; scope: string }
+/** Step 3 of the OAuth flow (https://crawlcheck.io/docs/api#oauth): exchange an authorization code for an access token.
+ * With `dpop`, the token comes back bound to that key (token_type "DPoP"); pass the same key to new CrawlCheck({ accessToken, dpop }). */
+export async function exchangeCode(o: { code: string; codeVerifier: string; clientId: string; redirectUri: string; dpop?: DpopKey; base?: string; fetch?: typeof fetch; idempotencyKey?: string }): Promise<OAuthToken> {
+  const base = (o.base ?? "https://crawlcheck.io").replace(/\/+$/, ""), url = base + "/oauth/token", f = o.fetch ?? (globalThis as any).fetch;
+  const h: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+  if (o.dpop) h["dpop"] = await o.dpop.proof("POST", url);
+  if (o.idempotencyKey) h["idempotency-key"] = o.idempotencyKey;
+  const body = new URLSearchParams({ grant_type: "authorization_code", client_id: o.clientId, code: o.code, redirect_uri: o.redirectUri, code_verifier: o.codeVerifier }).toString();
+  const r = await f(url, { method: "POST", headers: h, body });
+  const t = await r.text(); let j: any; try { j = JSON.parse(t); } catch { j = t; }
+  if (!r.ok) throw new CrawlCheckError(r.status, "/oauth/token", j);
+  if (o.dpop && j.token_type !== "DPoP") throw new Error("CrawlCheck returned a " + j.token_type + " token although a DPoP proof was sent");
+  return j as OAuthToken;
+}
+
 export interface ClientOptions {
   /** Licence key (cc_ + 32 hex). Without one, licence-gated fields come back withheld, exactly as on the website. */
   key?: string;
@@ -427,6 +479,10 @@ export interface ClientOptions {
   revocationStore?: RevocationStore;
   /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
   privateLookups?: boolean;
+  /** 1.17.0: an OAuth access token from exchangeCode(), sent as Authorization (used only when no licence key is set). */
+  accessToken?: string;
+  /** 1.17.0: the DPoP key the access token is bound to. Every request then carries Authorization: DPoP <token> and a fresh proof. */
+  dpop?: DpopKey;
 }
 
 export class CrawlCheckError extends Error {
@@ -445,6 +501,8 @@ export interface ConformanceResult { name: string; group: string; ok: boolean; d
 export class CrawlCheck {
   readonly base: string;
   private readonly key?: string;
+  private readonly token?: string;
+  private readonly dpop?: DpopKey;
   private readonly f: typeof fetch;
   private readonly extra: Record<string, string>;
   /** The transparency-log store this client checks every signed tree head against. Persist it (JSON) between runs. */
@@ -455,7 +513,7 @@ export class CrawlCheck {
   readonly privateLookups: boolean;
   constructor(opts: ClientOptions = {}) {
     this.base = (opts.base ?? "https://crawlcheck.io").replace(/\/+$/, "");
-    this.key = opts.key; this.extra = opts.headers ?? {}; this.log = opts.logStore ?? newLogStore(); this.revocations = opts.revocationStore ?? newRevocationStore(); this.privateLookups = !!opts.privateLookups;
+    this.key = opts.key; this.token = opts.accessToken; this.dpop = opts.dpop; this.extra = opts.headers ?? {}; this.log = opts.logStore ?? newLogStore(); this.revocations = opts.revocationStore ?? newRevocationStore(); this.privateLookups = !!opts.privateLookups;
     const f = opts.fetch ?? (globalThis as any).fetch;
     if (typeof f !== "function") throw new Error("no fetch available: pass { fetch } (Node 18+ and every browser have one)");
     const tm = opts.timeoutMs ?? 30000;
@@ -789,6 +847,8 @@ export class CrawlCheck {
     if (query) for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, Array.isArray(v) ? v.join(",") : String(v));
     const h: Record<string, string> = Object.assign({ accept: "application/json" }, this.extra);
     if (this.key) h["x-crawlcheck-key"] = this.key;
+    else if (this.token && this.dpop) { h["authorization"] = "DPoP " + this.token; h["dpop"] = await this.dpop.proof(method, u.toString(), this.token); }
+    else if (this.token) h["authorization"] = "Bearer " + this.token;
     if (body !== undefined) h["content-type"] = "application/json";
     const r = await this.f(u.toString(), { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
     const t = await r.text();

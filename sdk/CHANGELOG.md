@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.17.0 (unreleased, branch dpop1)
+- DPoP (RFC 9449): `dpopKey()` (ES256 or EdDSA, non-extractable private key), `exchangeCode({ ..., dpop })` binds the OAuth token to the key, and `new CrawlCheck({ accessToken, dpop })` sends `Authorization: DPoP <token>` with a fresh proof on every call. Without `dpop` an access token is sent as Bearer; a licence key still takes precedence. No new dependency.
+
 ## 1.16.7 (2026-12-10)
 
 - No code change. The package's maintainer contact is now contact@crawlcheck.io; this release carries it into the package record.
