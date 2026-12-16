@@ -1,6 +1,6 @@
 // crawlcheck-core / agents.js
 // The crawler identifier and log-line verifier from CrawlCheck (crawlcheck.io),
-// extracted verbatim from the production scanner. ESM. The only network call is
+// ESM. The only network call is
 // loadRanges(), which is optional and takes the fetch function you give it.
 //
 // Three verdicts, never two: a hit is VERIFIED when its address sits inside the
@@ -8,20 +8,20 @@
 // that operator publishes, and UNVERIFIABLE when the operator publishes no feed
 // (or the feed could not be read). Counting unverifiable as forged inflates the
 // rate; counting it as genuine understates it — so the forged rate divides by
-// verified + spoofed only. That rule is unchanged from production.
+// verified + spoofed only.
 
 export const BOT_TOKENS = [
   "OAI-SearchBot", "ChatGPT-User", "GPTBot", "Claude-SearchBot", "Claude-User",
   "ClaudeBot", "anthropic-ai", "PerplexityBot", "Perplexity-User",
   "Google-Extended", "Googlebot", "Bingbot", "Applebot-Extended", "Applebot",
-  "Amazonbot", "Amzn-SearchBot", "Bytespider", "Meta-ExternalAgent", "meta-externalagent",   // amzv3: Amzn-SearchBot tracked (its list is read since amzv2)
-  "FacebookBot", "YandexBot", "Baiduspider", "SeznamBot", "Yeti", "DuckDuckBot", "CCBot",   // vrd2: + Seznam, Naver
+  "Amazonbot", "Amzn-SearchBot", "Bytespider", "Meta-ExternalAgent", "meta-externalagent",
+  "FacebookBot", "YandexBot", "Baiduspider", "SeznamBot", "Yeti", "DuckDuckBot", "CCBot",
   "Diffbot", "omgili", "cohere-ai", "MistralAI-User", "YouBot",
   "Timpibot", "Scrapy", "SemrushBot", "AhrefsBot", "DataForSeoBot",
-  // Google user-triggered fetchers and Google-Agent (build 582). Tokens exactly as Google lists them.
+  // Google user-triggered fetchers and Google-Agent. Tokens exactly as Google lists them.
   "Google-Agent", "Google-GeminiNotebook", "Google-NotebookLM", "Google-Read-Aloud", "FeedFetcher-Google",
   "Google-Site-Verification", "GoogleMessages", "Google-Pinpoint", "GoogleProducer", "Google-CWS",
-  // gvf1: the rest of Google's documented crawlers. Common crawlers (common-crawlers.json) and special-case crawlers (special-crawlers.json).
+  // The rest of Google's documented crawlers. Common crawlers (common-crawlers.json) and special-case crawlers (special-crawlers.json).
   "GoogleOther", "Google-InspectionTool", "Storebot-Google", "Google-CloudVertexBot",
   "AdsBot-Google", "Mediapartners-Google", "APIs-Google", "Google-Safety",
 ];
@@ -43,11 +43,9 @@ export const BOT_FEED_OF = {
   "PerplexityBot": "perplexity", "Perplexity-User": "perplexity_user",
   "Googlebot": "google", "Google-Extended": "google",
   "Bingbot": "bing", "Applebot": "apple", "Applebot-Extended": "apple",
-  "DuckDuckBot": "duckduckgo", "MistralAI-User": "mistral_user", "AhrefsBot": "ahrefs",   // cd4: operators that publish range files
-  "Amazonbot": "amazon", "Amzn-SearchBot": "amazon_search",   // amzv1, amzv2: was "publishes no IP range feed" - 45,043 claimed hits, all unverifiable
-  // GOOGLE'S USER-TRIGGERED TRAFFIC (build 582). user-triggered-fetchers-google.json was fetched every
-  // day and mapped to no bot, so none of it could ever verify, and Google-Agent's own feed was not
-  // fetched at all. Google says Google-Agent uses user-triggered-agents.json; the other fetchers are
+  "DuckDuckBot": "duckduckgo", "MistralAI-User": "mistral_user", "AhrefsBot": "ahrefs",   // operators that publish range files
+  "Amazonbot": "amazon", "Amzn-SearchBot": "amazon_search",
+  // GOOGLE'S USER-TRIGGERED TRAFFIC. Google says Google-Agent uses user-triggered-agents.json; the other fetchers are
   // Google-owned and resolve to google-proxy-*.google.com, but Google does not pin each one to a file,
   // so they accept either Google-owned user-triggered file. user-triggered-fetchers.json (customer
   // GCP, gae.googleusercontent.com) is deliberately NOT accepted: anyone can run code there.
@@ -57,7 +55,7 @@ export const BOT_FEED_OF = {
   "Google-Site-Verification": ["google_user", "google_agent"], "GoogleMessages": ["google_user", "google_agent"],
   "Google-Pinpoint": ["google_user", "google_agent"], "GoogleProducer": ["google_user", "google_agent"],
   "Google-CWS": ["google_user", "google_agent"],
-  // gvf1: Google's common crawlers verify against common-crawlers.json; special-case crawlers against special-crawlers.json (or the common file, which some historically used).
+  // Google's common crawlers verify against common-crawlers.json; special-case crawlers against special-crawlers.json (or the common file, which some historically used).
   "GoogleOther": "google", "Google-InspectionTool": "google", "Storebot-Google": "google", "Google-CloudVertexBot": "google",
   "AdsBot-Google": ["google_special", "google"], "Mediapartners-Google": ["google_special", "google"],
   "APIs-Google": ["google_special", "google"], "Google-Safety": ["google_special", "google"],
@@ -73,14 +71,14 @@ export const BOT_IP_FEEDS = {
   google:          "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
   google_user:     "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers-google.json",
   google_agent:    "https://developers.google.com/static/crawling/ipranges/user-triggered-agents.json",
-  google_special:  "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",   // gvf1: AdsBot, Mediapartners, APIs-Google, Google-Safety (Google: rate-limited-proxy-*.google.com)
+  google_special:  "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",   // AdsBot, Mediapartners, APIs-Google, Google-Safety (Google: rate-limited-proxy-*.google.com)
   bing:            "https://www.bing.com/toolbox/bingbot.json",
   apple:           "https://search.developer.apple.com/applebot.json",
   duckduckgo:      "https://duckduckgo.com/duckduckbot.json",
   mistral_user:    "https://mistral.ai/mistralai-user-ips.json",
   ahrefs:          "https://api.ahrefs.com/v3/public/crawler-ips",
-  amazon:          "https://developer.amazon.com/amazonbot/ip-addresses/",   // amzv1: Amazon publishes Amazonbot's addresses (a JSON block inside an HTML page)
-  amazon_search:   "https://developer.amazon.com/amazonbot/searchbot-ip-addresses/",   // amzv2: Amzn-SearchBot's list, same page style, entries keyed ip_prefix
+  amazon:          "https://developer.amazon.com/amazonbot/ip-addresses/",   // Amazon publishes Amazonbot's addresses (a JSON block inside an HTML page)
+  amazon_search:   "https://developer.amazon.com/amazonbot/searchbot-ip-addresses/",   // Amzn-SearchBot's list, same page style, entries keyed ip_prefix
 };
 
 export const CRAWLERS = [
@@ -187,7 +185,7 @@ export function verifyBotIP(bot, ip, ranges) {
 // Load every operator feed with the fetch you pass in. Returns the same shape
 // verifyBotIP() expects: { at, feeds: { openai: ["cidr", ...], ... } }.
 // A feed that fails to load is simply absent, which makes its operator's hits
-// UNVERIFIABLE — never spoofed. Production caches this for a day; you should too.
+// UNVERIFIABLE — never spoofed. Cache the result for a day.
 export async function loadRanges(fetchFn, userAgent) {
   const f = fetchFn || globalThis.fetch;
   const feeds = {};

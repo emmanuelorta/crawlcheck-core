@@ -1,6 +1,5 @@
 // crawlcheck-core / jsonld.js
-// The JSON-LD graph reader from CrawlCheck, extracted verbatim from the
-// production scanner. ESM, no dependencies.
+// The JSON-LD graph reader from CrawlCheck. ESM, no dependencies.
 //
 // ldGraphNodes(html) returns the ENTITIES a page declares: every root node and
 // every @graph child, with two rules that matter and are easy to get wrong.
@@ -35,10 +34,9 @@ export function ldGraphNodes(html) {
       if (!isStub && !isWrapper) {
         const id = typeof n["@id"] === "string" ? n["@id"] : null;
         if (id && byId.has(id)) {
-          // RDF merges statements about one subject. terrariumstation.com
-          // (measured 2026-09-01) declares #organization twice: a typeless
-          // fingerprint stub first, the full Organization second - keeping the
-          // first and dropping the second read the business as untyped.
+          // RDF merges statements about one subject. A site may declare the
+          // same @id twice (a typeless stub first, the full node second);
+          // keeping only the first would read the business as untyped.
           const ex = byId.get(id);
           keys.forEach(function (k) {
             if (k === "@context" || k === "@id") return;

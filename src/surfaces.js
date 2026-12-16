@@ -1,27 +1,16 @@
 // crawlcheck-core / surfaces.js
-// The agent-surface probes from CrawlCheck (crawlcheck.io), extracted verbatim
-// from the production scanner. ESM, no dependencies. These are the only fetching
-// functions in the package; they use the global fetch (Node 20+ and any runtime with fetch).
+// The agent-surface probes from CrawlCheck (crawlcheck.io). ESM, no dependencies.
+// These are the only fetching functions in the package; they use the global fetch
+// (Node 20+ and any runtime with fetch).
 //
-// THE ACCEPT TRAP, which is why this module exists.
-// A scanner's Accept header is part of its identity, and getting it wrong makes
-// the whole grade a measurement of the wrong document. This fetcher sent
-// `Accept: */*` until 2026-09-01. vercel.com answered that with 3,025 bytes of
-// text/markdown, while every named-crawler row (which sends text/html) received
-// the 521 KB page. The scan then scored mobile 0 — there is no viewport meta in
-// a markdown file — entity-map parity 0, and graded the site F: a grade about a
-// document no crawler is ever handed. Googlebot, GPTBot and ClaudeBot all send a
-// browser-shaped Accept, so CRAWLER_ACCEPT does too.
+// An Accept header is part of a fetcher's identity: a site that answers `*/*`
+// with markdown would otherwise be judged on a document no crawler is handed.
+// Real crawlers send a browser-shaped Accept, so CRAWLER_ACCEPT does too, and
+// markdown negotiation is measured on purpose, once, in agentSurfaces, with its
+// own `Accept: text/markdown` request.
 //
-// Markdown negotiation is therefore measured ON PURPOSE, ONCE, in agentSurfaces,
-// with its own request that turns on `Accept: text/markdown` — never as a side
-// effect of how the page was fetched. Anything else conflates "this site offers
-// markdown to agents" with "our scanner asked for the wrong thing".
-//
-// The four .well-known probes are fired together, not in series: three of them
-// are 404s on most sites and ship the full 404 HTML, so serial cost 3.2s of a
-// 22s scan while measuring nothing that depends on order. A 200 that hands back
-// HTML is a SOFT 404 and counts as absent — the check every naive scanner fails.
+// The .well-known probes are fired together, not in series. A 200 that hands
+// back HTML is a SOFT 404 and counts as absent.
 
 export const BOT_URL = "https://crawlcheck.io/bot";
 export const UA = `Mozilla/5.0 (compatible; CrawlCheck/1.0; +${BOT_URL})`;
@@ -34,17 +23,11 @@ export function abortable(ms) {
   return c.signal;
 }
 
-// ACCEPT IS PART OF THE IDENTITY. This fetcher sent Accept: */* until
-// 2026-09-01, and vercel.com answered it with 3,025 bytes of text/markdown
-// while every named crawler row (which sends text/html) received the 521 KB
-// page. The scan then scored mobile 0 (no viewport in a markdown file),
-// entity-map parity 0 and graded the site F - a grade about a document no
-// crawler is ever handed. Googlebot, GPTBot and ClaudeBot all send a
-// browser-shaped Accept; so does this fetcher now. Markdown negotiation is
+// A browser-shaped Accept, as real crawlers send. Markdown negotiation is
 // measured on purpose, once, in agentSurfaces, with Accept: text/markdown.
 export const CRAWLER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
-// ── safe transport (2026-11-22, outside audit F5/F6) ───────────────────────
+// ── safe transport ─────────────────────────────────────────────────────────
 // These probes are fed URLs built from a domain someone else typed, so the transport is a security boundary:
 //  - only http(s); never a loopback, private, link-local, CGNAT, multicast or reserved address, a bare "localhost",
 //    or a .local / .internal / .localhost name - checked on the URL and on EVERY redirect hop (redirects are followed
@@ -180,9 +163,7 @@ export const SURFACE_PATHS = [
 ];
 export async function agentSurfaces(base, root) {
   const out = { checked_at: new Date().toISOString(), found: {}, evidence: {} };
-  // Four probes fired together, not one after another. Three of the four are
-  // 404s on most sites and ship the full 404 HTML, so serial cost 3.2s of a
-  // 22s scan while measuring nothing that depends on order.
+  // Probes fired together, not one after another: nothing here depends on order.
   await Promise.all(SURFACE_PATHS.map(function (pair) {
     return grab(base + pair[1]).then(function (g) {
       out.found[pair[0]] = g.status === 200 && !looksHtml(g.body, (g.headers || {})["content-type"] || "");
@@ -208,18 +189,12 @@ export async function agentSurfaces(base, root) {
 }
 
 // agents.md — the INSTRUCTION file for agents, as distinct from llms.txt which
-// is the content map. Found the convention empirically: gymshark's robots.txt
-// names it in a comment ("# Agent instructions: .../agents.md"), and every
-// Shopify store ships one from the same ~4.3KB template. Vercel ships 1.5MB.
-// Reported, NOT scored on its own: adoption is early and absence is not a
-// defect. What IS scored is its CONTENT - it goes through the same
-// instruction-pattern scan as hidden text, because it is the one file on a
-// site written to be obeyed by a machine.
+// is the content map. Reported as information: adoption is early and absence
+// is not a defect.
 // SKILL.md — the agent-skill document. Shopify points every merchant's agents.md
 // at shop.app/SKILL.md rather than each store serving its own, so PRESENCE here
-// means the operator authored one. Unscored: adoption is early and absence is
-// not a defect. A 200 that hands back HTML is a soft 404 (vercel.com serves
-// 1.5 MB of SPA shell at this path) — same rule as agentsMd.
+// means the operator authored one. Informational: adoption is early and absence
+// is not a defect. A 200 that hands back HTML is a soft 404, same rule as agentsMd.
 export async function skillMd(host) {
   const out = { url: "https://" + host + "/SKILL.md", status: null, bytes: 0, markdown: false, frontmatter: false, name: "", present: false };
   try {
@@ -275,7 +250,6 @@ export function agentSurfaceRows(r) {
   rows.push({ k: "agents.md", ok: null, cur: state("agents_md"),
     opt: "An authored file at /agents.md: what the business does, the area it serves, what an agent must collect before acting, and what it must not promise",
     why: "The one surface here that pays off for an ordinary business today. Almost every agents.md on the web is a platform default its owner never wrote" });
-  // SKILL.md was fetched on every scan since 2026-08-23 and rendered nowhere.
   const __sk = r.skillmd;
   rows.push({ k: "SKILL.md", ok: null,
     cur: !__sk ? "not checked" : __sk.present ? "present" + (__sk.name ? " (name: " + __sk.name + ")" : "") + (__sk.frontmatter ? "" : ", no frontmatter")

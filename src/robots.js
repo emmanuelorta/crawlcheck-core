@@ -1,13 +1,12 @@
 // crawlcheck-core / robots.js
-// The robots.txt policy reader from CrawlCheck (crawlcheck.io), extracted verbatim
-// from the production scanner. No dependencies. ESM.
+// The robots.txt policy reader from CrawlCheck (crawlcheck.io). No dependencies. ESM.
 //
 // What it answers: for each named crawler agent, which user-agent group of a
 // robots.txt file applies to it, whether a given path (and the root) is allowed
 // under that group, and whether naming the agent in its own group has SHADOWED
 // every rule in the `*` group — the defect this module was written to find.
 //
-// Path matching follows RFC 9309, as production has since 2026-09-30:
+// Path matching follows RFC 9309:
 //   - `*` matches any run of characters anywhere in a rule; a trailing `$`
 //     anchors the end of the path. (Before 0.6.0 this module stripped `*` and
 //     ignored `$`, so `Disallow: /` + `Allow: /$` read as the whole site closed.)
@@ -16,10 +15,9 @@
 //   - Percent-encoding is not normalised: rules and paths are compared as written.
 
 export const AGENTS = [
-// The production agent table, copied from the service unaltered. Every string was
-// taken from real robots.txt files or the operator's own documentation. Roles:
-// answer, search, train, tool, social, regional, retired. Synced from production 2026-11-13
-// (order, labels and roles; test/fixtures/*.expected.json hold the capture).
+// The agent table. Every string was taken from real robots.txt files or the
+// operator's own documentation. Roles: answer, search, train, tool, social,
+// regional, retired.
 ["KlaviyoAIBot","Klaviyo Customer Agent knowledge-source crawler","tool"],["Googlebot-Image","Google image crawler","search"],["Googlebot-News","Google News","search"],
 ["Googlebot-Video","Google video crawler","search"],["Storebot-Google","Google Shopping","search"],["Mediapartners-Google","Google AdSense ad matching; no effect on Search","tool"],
 ["APIs-Google","Google APIs push-notification delivery","tool"],["BingPreview","Bing page snapshots; does not build the index","tool"],["msnbot","Microsoft crawler retired in favour of bingbot","retired"],
@@ -98,7 +96,7 @@ export const UA_FALLBACK = {
   "googlebot-image": ["googlebot"], "googlebot-video": ["googlebot"], "googlebot-news": ["googlebot"],
   // Bing: when a file has a group for msnbot and none for bingbot, Bingbot follows the msnbot group
   // (blogs.bing.com/webmaster, "Bing crawler bingbot on the horizon", June 2010, and "To crawl or not to
-  // crawl", May 2012). A group written for bingbot still wins. Production reads it this way since 2026-11-13.
+  // crawl", May 2012). A group written for bingbot still wins.
   "bingbot": ["msnbot"]
 };
 
@@ -173,7 +171,7 @@ export function rootAllowed(g) {
 }
 
 // A `*` Disallow is shadowed for a named group only when none of that group's own Disallow rules
-// covers it (production shadow2, 2026-10-06: `Disallow: /` already covers every path). Groups that
+// covers it (`Disallow: /` already covers every path). Groups that
 // name no agent in AGENTS are counted in `unrecognised_groups`, not reported.
 export function shadowedGroups(groups) {
   const star = starGroup(groups);
@@ -188,8 +186,7 @@ export function shadowedGroups(groups) {
     const own = (g.rules || []).filter(function (r) { return !r.allow && r.path !== ""; }).map(function (r) { return r.path; });
     // a `*` Disallow is only missing if none of the group's OWN Disallow rules covers it the way
     // robots.txt matching works (longest-prefix, `*` wildcard, `$` end). Exact string comparison reported every site that
-    // blocks an AI crawler with `Disallow: /` as shadowing its `*` rules - `/` already covers every path. Measured
-    // 2026-10-06 on 139,788 homepages: 83% of sites blocking an AI crawler carried the finding, almost all for this reason.
+    // blocks an AI crawler with `Disallow: /` as shadowing its `*` rules - `/` already covers every path.
     const covers = function (o, p) { if (o === p) return true; if (o.indexOf("*") < 0 && o.indexOf("$") < 0) return p.indexOf(o) === 0;
       try { const re = new RegExp("^" + o.replace(/[.+?^{}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\?\$$/, "$")); return re.test(p.replace(/\*/g, "").replace(/\$$/, "")); } catch (e) { return own.indexOf(p) > -1; } };
     // An Allow for the very same path as a `*` Disallow is a stated exception (the group says on purpose that it may
@@ -207,7 +204,7 @@ export function shadowedGroups(groups) {
 }
 
 // Google: "AdsBot ignores the global robots.txt user agent (*)". A wildcard rule does not reach these crawlers; only a
-// group that names them does. Ported from production (0.6.3), where the same list decides the same thing.
+// group that names them does.
 // Google's special-case crawlers page (dated 2026-09-17, read 2026-11-13) says the same of APIs-Google and
 // Mediapartners-Google: "The global user agent (*) is ignored."
 export const OWN_TOKEN_ONLY = ["AdsBot-Google", "AdsBot-Google-Mobile", "AdsBot-Google-Mobile-Apps", "Mediapartners-Google", "APIs-Google"];
