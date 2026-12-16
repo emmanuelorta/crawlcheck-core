@@ -14,6 +14,7 @@ import hashlib
 import json
 
 from .verify import verify_document, apply_key_policy, LOG_ID
+from ._ed25519 import verify as _ed_verify
 
 GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 WITNESS_TOKEN_ISSUER = GITHUB_OIDC_ISSUER  # same value; GITHUB_OIDC_ISSUER stays
@@ -274,7 +275,42 @@ def _walk_heads(get, hi, lo):
     return out
 
 
-def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=None, max_walk=200, max_unwitnessed_minutes=120, key_policy=None):
+# 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). Message, byte for byte:
+#   "crawlcheck-log-witness/v1\nbatch <batch>\nsth <sth sha256>\ntime <unix seconds>\n"
+WITNESS_KEY = {"key_id": "37167de23f41edb1", "public_key": "Ru4b6LqB-UFdr0KPLpSGpLluX0x3ifLyjhw46fjeIA8"}
+WITNESS_COSIG_VERSION = "crawlcheck-log-witness/v1"
+
+
+def witness_message(batch, sth_sha256, time):
+    return "%s\nbatch %s\nsth %s\ntime %s\n" % (WITNESS_COSIG_VERSION, batch, sth_sha256, time)
+
+
+def verify_witness_cosig(cosig, batch, sth_sha256, key=None, published=None):
+    """1.19.0: verify a witness record's own-key co-signature (record["cosig"]) for a head. ok is None when the record has
+    no co-signature or no key is pinned in this build; False when it does not hold; True when it does."""
+    pin = key or WITNESS_KEY
+    if not isinstance(cosig, dict):
+        return {"ok": None, "why": "the record carries no own-key co-signature (an older server)"}
+    kid = str((pin or {}).get("key_id") or "")
+    if not pin or len(kid) != 16 or not all(c in "0123456789abcdef" for c in kid) or not pin.get("public_key") or str(pin["public_key"]).startswith("__"):
+        return {"ok": None, "why": "no witness key is pinned in this build"}
+    if cosig.get("alg") not in (None, "Ed25519"):
+        return {"ok": False, "why": "unexpected algorithm %s" % cosig.get("alg")}
+    if cosig.get("key_id") != kid:
+        return {"ok": False, "why": "co-signed by key %s, the pinned witness key is %s" % (cosig.get("key_id"), kid)}
+    if isinstance(published, dict) and published.get("public_key") and (published.get("public_key") != pin["public_key"] or (published.get("key_id") and published.get("key_id") != kid)):
+        return {"ok": False, "why": "the published witness key differs from the key pinned in this build"}
+    t = cosig.get("time")
+    if not _is_int(t) or not isinstance(cosig.get("sig"), str):
+        return {"ok": False, "why": "malformed co-signature"}
+    try:
+        ok = _ed_verify(_b64u(pin["public_key"]), witness_message(batch, sth_sha256, t).encode("utf-8"), _b64u(cosig["sig"]))
+    except Exception as e:
+        return {"ok": False, "why": "unreadable co-signature: %s" % e}
+    return {"ok": True, "why": "the witness key (%s) signed this head" % kid} if ok else {"ok": False, "why": "the witness key's signature does NOT verify for this head"}
+
+
+def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=None, max_walk=200, max_unwitnessed_minutes=120, key_policy=None, witness_key=None):
     """Online split-view check. get(path) returns parsed JSON from crawlcheck.io; post(path, body) reports heads to
     /api/v1/log/gossip (optional). Same steps as the JavaScript logCheck."""
     before = len(store["forks"])
@@ -290,14 +326,34 @@ def log_check(store, get, published_kids=None, jwks=None, fetch_jwks=None, post=
         doc = get("/api/v1/log/sth/%d" % w["batch"]) or {}
         sth = doc.get("sth")
         rec = (doc.get("witnesses") or [w])[0]
-        keys = jwks if jwks is not None else (fetch_jwks() if fetch_jwks else None)
-        tv = verify_witness_token(rec.get("token"), (sth or {}).get("sha256"), keys) if keys else {"ok": None, "why": "no issuer key set given"}
+        # 1.19.0: token absent -> the co-signature alone decides; co-signature absent (older server) -> the token, as before;
+        # both present -> both must hold.
+        has_tok, has_cos = bool(rec.get("token")), isinstance(rec.get("cosig"), dict)
+        pub = None
+        if has_cos:
+            try:
+                pub = get("/api/v1/log/witness/key")
+            except Exception:
+                pub = None
+        cv = verify_witness_cosig(rec.get("cosig"), w["batch"], (sth or {}).get("sha256"), key=witness_key, published=pub if isinstance(pub, dict) and pub.get("public_key") else None) if has_cos else {"ok": None, "why": "the record carries no own-key co-signature (an older server)"}
+        keys = None
+        if has_tok:
+            try:
+                keys = jwks if jwks is not None else (fetch_jwks() if fetch_jwks else None)
+            except Exception:
+                keys = None
+        tv = {"ok": None, "why": "the record carries no identity token"} if not has_tok else (verify_witness_token(rec.get("token"), (sth or {}).get("sha256"), keys) if keys else {"ok": None, "why": "no issuer key set given"})
+        if has_tok and has_cos:
+            both = False if (cv["ok"] is False or tv["ok"] is False) else (True if (cv["ok"] is True and tv["ok"] is True) else None)
+        else:
+            both = cv["ok"] if has_cos else tv["ok"]
         r = log_observe(store, sth, published_kids, key_policy=key_policy) if sth else {"state": "invalid"}
         claims = tv.get("claims") or {}
-        witnessed = {"batch": w["batch"], "sha256": (sth or {}).get("sha256"), "at": rec.get("at"), "run_id": claims.get("run_id") or (rec.get("run") or {}).get("run_id"), "token": tv["ok"], "why": tv["why"], "observed": r["state"]}
-        if tv["ok"] is False:
+        why = "; ".join([x for x in [("co-signature: " + cv["why"]) if has_cos else None, ("token: " + tv["why"]) if has_tok else None] if x]) or tv["why"]
+        witnessed = {"batch": w["batch"], "sha256": (sth or {}).get("sha256"), "at": rec.get("at"), "run_id": claims.get("run_id") or (rec.get("run") or {}).get("run_id"), "token": tv["ok"] if has_tok else None, "cosig": cv["ok"] if has_cos else None, "ok": both, "why": why, "observed": r["state"]}
+        if both is False:
             witnessed["warning"] = "the witness record does not carry a valid co-signature for this head"
-        if tv["ok"] is True and r["state"] != "invalid":
+        if both is True and r["state"] != "invalid":
             store["witnessed"] = {"batch": w["batch"], "sha256": sth["sha256"], "at": witnessed["at"], "run_id": witnessed["run_id"]}
         held = [int(k) for k in store["heads"] if int(k) < w["batch"]]
         lo = max(min(held), w["batch"] - max_walk) if held else w["batch"]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0 (2026-12-16)
+
+- The witness job now co-signs each head with its own Ed25519 key, pinned in this release and published, signed, at `https://crawlcheck.io/api/v1/log/witness/key`. `log_check` verifies that co-signature (`witnessed.cosig`) and compares the published key with the pinned one.
+- `log_check`: a record without the earlier identity token passes on the co-signature alone; a record without a co-signature (an older server) is checked on the token as before; when both are present both must hold (`witnessed.ok`). `witnessed.warning` is set only when one of them fails.
+- New: `WITNESS_KEY`, `witness_message(batch, sth, time)`, `verify_witness_cosig(cosig, batch, sth, key=, published=)`.
+- The witness is described as what it is: CrawlCheck's own separately keyed scheduled job, run outside the serving system, not an independent party.
+
 ## 1.18.1 (2026-12-16)
 
 - `agent` client option: the agent name every `preflight()` and `guard()` sends when a call passes none, so `with_preflight` connect guards are named too. Default: `CRAWLCHECK_AGENT`, else the running script's name, else `unnamed-sdk-client` with one warning. The client already sends `User-Agent: crawlcheck-python/<version>`. Same change as @crawlcheck/sdk 1.17.1.

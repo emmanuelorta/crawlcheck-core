@@ -786,6 +786,8 @@ export interface LogCheckResult {
         at: string | null;
         run_id: string | null;
         token: boolean | null;
+        cosig?: boolean | null;
+        ok?: boolean | null;
         why: string;
         observed: string;
         warning?: string;
@@ -840,6 +842,24 @@ export declare const verifyWitnessToken: (token: string, sthSha256: string, jwks
     ok: boolean | null;
     why: string;
     claims?: JsonObject;
+}>;
+/** 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). */
+export declare const WITNESS_KEY: {
+    readonly key_id: string;
+    readonly public_key: string;
+};
+/** 1.19.0: the exact message the witness job signs for a head. */
+export declare const witnessMessage: (batch: number, sthSha256: string, time: number) => string;
+/** 1.19.0: verify a witness record's own-key co-signature (record.cosig) for a head; null when absent or no key is pinned. */
+export declare const verifyWitnessCosig: (cosig: unknown, batch: number, sthSha256: string, opts?: {
+    key?: {
+        key_id: string;
+        public_key: string;
+    };
+    published?: unknown;
+}) => Promise<{
+    ok: boolean | null;
+    why: string;
 }>;
 export declare const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 export type StapleDecisions = {
@@ -1025,7 +1045,7 @@ export interface ConformanceResult {
     must_reject: string | null;
 }
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export declare const SDK_VERSION = "1.17.1";
+export declare const SDK_VERSION = "1.19.0";
 export declare class CrawlCheck {
     readonly base: string;
     /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
@@ -1065,7 +1085,7 @@ export declare class CrawlCheck {
     }>;
     /** Up to 100 domains in one call; each answer is a full signed ResolveV1 document. */
     resolveBatch(domains: string[]): Promise<any>;
-    /** Split-view check: the current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
+    /** Split-view check: the current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
     logCheck(opts?: {
         report?: boolean;
         maxWalk?: number;

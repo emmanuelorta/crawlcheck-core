@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0 (2026-12-16)
+
+- The witness job now co-signs each head with its own Ed25519 key, pinned in this release and published, signed, at `https://crawlcheck.io/api/v1/log/witness/key`. `logCheck` verifies that co-signature (`witnessed.cosig`) and compares the published key with the pinned one.
+- `logCheck`: a record without the earlier identity token passes on the co-signature alone; a record without a co-signature (an older server) is checked on the token as before; when both are present both must hold (`witnessed.ok`). `witnessed.warning` is set only when one of them fails.
+- New: `WITNESS_KEY`, `witnessMessage(batch, sth, time)`, `verifyWitnessCosig(cosig, batch, sth, opts)`.
+- The witness is described as what it is: CrawlCheck's own separately keyed scheduled job, run outside the serving system, not an independent party.
+
 ## 1.17.1 (2026-12-16)
 
 - The client names itself: requests carry `User-Agent: crawlcheck-sdk-js/<version>` (in a browser, where User-Agent cannot be set, `X-CrawlCheck-Client`). A User-Agent you set in `headers` is kept.

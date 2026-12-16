@@ -248,6 +248,12 @@ export const observerIdentity = L.observerIdentity;
 /** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
 export const WITNESS_TOKEN_ISSUER = L.WITNESS_TOKEN_ISSUER;
 export const verifyWitnessToken = L.verifyWitnessToken;
+/** 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). */
+export const WITNESS_KEY = L.WITNESS_KEY;
+/** 1.19.0: the exact message the witness job signs for a head. */
+export const witnessMessage = L.witnessMessage;
+/** 1.19.0: verify a witness record's own-key co-signature (record.cosig) for a head; null when absent or no key is pinned. */
+export const verifyWitnessCosig = L.verifyWitnessCosig;
 export const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 /** Parse a ccr1 record (CrawlCheck-Staple header value or <domain>._v.crawlcheck.io TXT). */
 export const parseStaple = S.parseStaple;
@@ -285,7 +291,7 @@ export class CrawlCheckError extends Error {
     get locked() { return this.status === 403; }
 }
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export const SDK_VERSION = "1.17.1";
+export const SDK_VERSION = "1.19.0";
 const SDK_UNNAMED = "unnamed-sdk-client";
 let sdkWarned = false;
 function sdkDefaultAgent() {
@@ -411,7 +417,7 @@ export class CrawlCheck {
             await this.observeAnswer(a);
         return r;
     }
-    /** Split-view check: the current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
+    /** Split-view check: the current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
     async logCheck(opts = {}) {
         const kids = await this.publishedKeyIds(), ko = await this.logKeyOptions();
         return L.logCheck(this.log, (p) => this.req("GET", p), { publishedKids: kids, keyPolicy: ko.keyPolicy, maxWalk: opts.maxWalk, maxUnwitnessedMinutes: opts.maxUnwitnessedMinutes,

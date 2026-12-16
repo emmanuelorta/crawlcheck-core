@@ -331,7 +331,7 @@ export interface LogHead { kind: "crawlcheck-log-sth"; log_id: string; batch: nu
 export interface LogFork { kind: "two_heads_for_one_batch" | "chain_break" | "size_mismatch" | "inconsistent_head"; batch: number; why: string; a: LogHead; b: LogHead; detected_at: string; proof: string; /** true when both heads were checked against CrawlCheck's keys; false: either may be signed by anyone. */ issuer_checked?: boolean }
 export interface LogStore { v: 1; log_id: string; heads: Record<string, { batch: number; sha256: string; first_index: number; batch_size: number; tree_size: number; prev_sth_sha256: string | null; created_at: string | null; sth: LogHead; /** true when the head was checked against CrawlCheck's keys before it was kept. */ issuer_checked?: boolean }>; forks: LogFork[]; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null } | null }
 export interface LogObservation { state: "new" | "known" | "fork" | "invalid" | "none"; why?: string; fork?: LogFork }
-export interface LogCheckResult { consistent: boolean; forks: LogFork[]; all_forks: number; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null; token: boolean | null; why: string; observed: string; warning?: string } | null; unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; stale_unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; summary: string }
+export interface LogCheckResult { consistent: boolean; forks: LogFork[]; all_forks: number; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null; token: boolean | null; cosig?: boolean | null; ok?: boolean | null; why: string; observed: string; warning?: string } | null; unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; stale_unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; summary: string }
 export const LOG_ID = L.LOG_ID as string;
 /** A new, empty transparency-log store (plain JSON: persist it between runs). */
 export const newLogStore = L.newLogStore as () => LogStore;
@@ -353,6 +353,12 @@ export const observerIdentity = L.observerIdentity as (checks: unknown) => boole
 /** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
 export const WITNESS_TOKEN_ISSUER = L.WITNESS_TOKEN_ISSUER as string;
 export const verifyWitnessToken = L.verifyWitnessToken as (token: string, sthSha256: string, jwks: unknown) => Promise<{ ok: boolean | null; why: string; claims?: JsonObject }>;
+/** 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). */
+export const WITNESS_KEY = L.WITNESS_KEY as { readonly key_id: string; readonly public_key: string };
+/** 1.19.0: the exact message the witness job signs for a head. */
+export const witnessMessage = L.witnessMessage as (batch: number, sthSha256: string, time: number) => string;
+/** 1.19.0: verify a witness record's own-key co-signature (record.cosig) for a head; null when absent or no key is pinned. */
+export const verifyWitnessCosig = L.verifyWitnessCosig as (cosig: unknown, batch: number, sthSha256: string, opts?: { key?: { key_id: string; public_key: string }; published?: unknown }) => Promise<{ ok: boolean | null; why: string }>;
 export const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 // ── stapled Resolve / Resolve over DNS (ccr1 records) ──
 export type StapleDecisions = { read: string | null; cite: string | null; connect: string | null; transact: string | null };
@@ -451,7 +457,7 @@ export class CrawlCheckError extends Error {
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export const SDK_VERSION = "1.17.1";
+export const SDK_VERSION = "1.19.0";
 const SDK_UNNAMED = "unnamed-sdk-client";
 let sdkWarned = false;
 function sdkDefaultAgent(): string {
@@ -543,7 +549,7 @@ export class CrawlCheck {
     for (const a of (r && r.answers) || []) await this.observeAnswer(a);
     return r;
   }
-  /** Split-view check: the current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
+  /** Split-view check: the current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
   async logCheck(opts: { report?: boolean; maxWalk?: number; maxUnwitnessedMinutes?: number } = {}): Promise<LogCheckResult> {
     const kids = await this.publishedKeyIds(), ko = await this.logKeyOptions();
     return L.logCheck(this.log, (p: string) => this.req("GET", p), { publishedKids: kids, keyPolicy: ko.keyPolicy, maxWalk: opts.maxWalk, maxUnwitnessedMinutes: opts.maxUnwitnessedMinutes,

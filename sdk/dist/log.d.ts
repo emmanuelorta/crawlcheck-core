@@ -2,6 +2,12 @@ export declare const LOG_ID = "crawlcheck-resolve-log-v1";
 export declare const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
 /** The witness token issuer (same value as GITHUB_OIDC_ISSUER, which stays exported). */
 export declare const WITNESS_TOKEN_ISSUER = "https://token.actions.githubusercontent.com";
+export declare const WITNESS_KEY: Readonly<{
+    key_id: "37167de23f41edb1";
+    public_key: "Ru4b6LqB-UFdr0KPLpSGpLluX0x3ifLyjhw46fjeIA8";
+}>;
+export declare const WITNESS_COSIG_VERSION = "crawlcheck-log-witness/v1";
+export declare function witnessMessage(batch: any, sthSha256: any, time: any): string;
 /** A new, empty store. It is plain JSON: keep it across runs (a file, any key-value store) so later heads are checked against earlier ones. */
 export declare function newLogStore(): {
     v: number;
@@ -126,6 +132,18 @@ export declare function verifyWitnessToken(token: any, sthSha256: any, jwks: any
     claims: any;
 }>;
 /**
+ * 1.19.0: verify the witness job's own-key co-signature (record.cosig) over a head. opts.key overrides the pinned key
+ * (tests); opts.published is the document from /api/v1/log/witness/key, compared with the pinned key when given.
+ * Returns { ok: true | false | null, why }: null when the record has no co-signature or no key is pinned in this build.
+ */
+export declare function verifyWitnessCosig(cosig: any, batch: any, sthSha256: any, opts?: {}): Promise<{
+    ok: null;
+    why: string;
+} | {
+    ok: boolean;
+    why: string;
+}>;
+/**
  * Online check of a store against the log and its outside witness. get(path) must return parsed JSON from
  * https://crawlcheck.io (the SDK clients pass their own). Steps: observe the current head; fetch the last witnessed
  * head and verify GitHub's co-signature; walk the chain from the witnessed head down to the oldest head this store
@@ -143,6 +161,8 @@ export declare function logCheck(store: any, get: any, opts?: {}): Promise<{
         at: any;
         run_id: any;
         token: boolean | null;
+        cosig: boolean | null;
+        ok: boolean | null;
         why: string;
         observed: string;
     } | null;

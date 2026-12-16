@@ -5,9 +5,11 @@
 //      its neighbours: same batch with two digests, a broken prev link, or broken size arithmetic is a fork;
 //   2. gossip: clients swap the signed heads they hold (logHeads / logGossip), so a head shown only to one of them
 //      collides with the other's store;
-//   3. the outside witness: a GitHub Actions run re-checks the chain and co-signs the newest head with a GitHub-signed
-//      OIDC token whose audience is that head's digest. GitHub's key, not CrawlCheck's. A client that walks the chain
-//      from the witnessed head back to its own heads detects any head the witness never saw.
+//   3. the witness: a separately keyed scheduled job, run by CrawlCheck outside its serving system, re-checks the chain
+//      and co-signs the newest head with its own Ed25519 key (1.19.0: pinned below, published at /api/v1/log/witness/key).
+//      Records may also carry the job's earlier identity token; when both are present both must hold. It is CrawlCheck's
+//      own job, not an independent party. A client that walks the chain from the witnessed head back to its own heads
+//      detects any head the witness never saw.
 // A fork comes with both signed heads: two documents carrying CrawlCheck's own signature that cannot both be true.
 // That holds only for heads checked against CrawlCheck's keys: pass publishedKids or keyPolicy to every call (the
 // CrawlCheck client does). A head that is not signed by a published key is ignored: never kept, never part of a fork.
@@ -23,6 +25,12 @@ const WITNESS_REPOSITORY_SHA256 = "588fecf96f4ed7df3792e369a5cfd3310eda480924112
 const WITNESS_WORKFLOW_SHA256 = "60870f2d47396bd2e01b7587b03a35a0a0c1fe8e634500fba61a1ddd9d833378";
 const sha256Hex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s)))), (b) => b.toString(16).padStart(2, "0")).join("");
 const MAX_HEADS = 2000;
+// 1.19.0: the witness job's own key, pinned. The same key is published, signed, at /api/v1/log/witness/key; a published key
+// that differs from the pinned one fails the check. Message the job signs, byte for byte:
+//   "crawlcheck-log-witness/v1\nbatch <batch>\nsth <sth sha256>\ntime <unix seconds>\n"
+export const WITNESS_KEY = Object.freeze({ key_id: "37167de23f41edb1", public_key: "Ru4b6LqB-UFdr0KPLpSGpLluX0x3ifLyjhw46fjeIA8" });
+export const WITNESS_COSIG_VERSION = "crawlcheck-log-witness/v1";
+export function witnessMessage(batch, sthSha256, time) { return WITNESS_COSIG_VERSION + "\nbatch " + batch + "\nsth " + sthSha256 + "\ntime " + time + "\n"; }
 /** A new, empty store. It is plain JSON: keep it across runs (a file, any key-value store) so later heads are checked against earlier ones. */
 export function newLogStore() { return { v: 1, log_id: LOG_ID, heads: {}, forks: [], witnessed: null }; }
 function brief(s) { return { batch: s.batch, sha256: s.sha256, first_index: s.first_index, batch_size: s.batch_size, tree_size: s.tree_size, prev_sth_sha256: s.prev_sth_sha256 ?? null, created_at: s.created_at ?? null }; }
@@ -216,6 +224,34 @@ export async function verifyWitnessToken(token, sthSha256, jwks) {
     return { ok: true, why: "the token issuer signed a token for run " + c.run_id + " of the witness workflow, audience this head's digest", claims: c };
 }
 /**
+ * 1.19.0: verify the witness job's own-key co-signature (record.cosig) over a head. opts.key overrides the pinned key
+ * (tests); opts.published is the document from /api/v1/log/witness/key, compared with the pinned key when given.
+ * Returns { ok: true | false | null, why }: null when the record has no co-signature or no key is pinned in this build.
+ */
+export async function verifyWitnessCosig(cosig, batch, sthSha256, opts = {}) {
+    const pin = opts.key || WITNESS_KEY;
+    if (!cosig || typeof cosig !== "object")
+        return { ok: null, why: "the record carries no own-key co-signature (an older server)" };
+    if (!pin || !/^[0-9a-f]{16}$/.test(String(pin.key_id || "")) || !pin.public_key || /^__/.test(pin.public_key))
+        return { ok: null, why: "no witness key is pinned in this build" };
+    if (cosig.alg && cosig.alg !== "Ed25519")
+        return { ok: false, why: "unexpected algorithm " + cosig.alg };
+    if (cosig.key_id !== pin.key_id)
+        return { ok: false, why: "co-signed by key " + cosig.key_id + ", the pinned witness key is " + pin.key_id };
+    if (opts.published && opts.published.public_key && (opts.published.public_key !== pin.public_key || (opts.published.key_id && opts.published.key_id !== pin.key_id)))
+        return { ok: false, why: "the published witness key differs from the key pinned in this build" };
+    if (!Number.isInteger(cosig.time) || typeof cosig.sig !== "string")
+        return { ok: false, why: "malformed co-signature" };
+    try {
+        const key = await crypto.subtle.importKey("raw", b64uBytes(pin.public_key), { name: "Ed25519" }, false, ["verify"]);
+        const ok = await crypto.subtle.verify({ name: "Ed25519" }, key, b64uBytes(cosig.sig), new TextEncoder().encode(witnessMessage(batch, sthSha256, cosig.time)));
+        return ok ? { ok: true, why: "the witness key (" + pin.key_id + ") signed this head at " + new Date(cosig.time * 1000).toISOString() } : { ok: false, why: "the witness key's signature does NOT verify for this head" };
+    }
+    catch (e) {
+        return { ok: null, why: "this runtime cannot verify Ed25519: " + (e && e.message || e) };
+    }
+}
+/**
  * Online check of a store against the log and its outside witness. get(path) must return parsed JSON from
  * https://crawlcheck.io (the SDK clients pass their own). Steps: observe the current head; fetch the last witnessed
  * head and verify GitHub's co-signature; walk the chain from the witnessed head down to the oldest head this store
@@ -258,13 +294,20 @@ export async function logCheck(store, get, opts = {}) {
     if (w && Number.isInteger(w.batch)) {
         const doc = await get("/api/v1/log/sth/" + w.batch);
         const sth = doc && doc.sth, rec = (doc && doc.witnesses || [])[0] || w;
-        const jwks = opts.jwks || (opts.fetchJwks ? await opts.fetchJwks() : null);
-        const tv = jwks ? await verifyWitnessToken(rec.token, sth && sth.sha256, jwks) : { ok: null, why: "no issuer key set given" };
+        // 1.19.0: the own-key co-signature and the earlier identity token. Token absent: the co-signature alone decides (never a
+        // failure for that). Co-signature absent (an older server): the token decides, as before. Both present: both must hold.
+        const hasTok = !!rec.token, hasCos = !!(rec.cosig && typeof rec.cosig === "object");
+        const pub = hasCos ? await get("/api/v1/log/witness/key").catch(() => null) : null;
+        const cv = hasCos ? await verifyWitnessCosig(rec.cosig, w.batch, sth && sth.sha256, { key: opts.witnessKey, published: pub && pub.public_key ? pub : null }) : { ok: null, why: "the record carries no own-key co-signature (an older server)" };
+        const jwks = hasTok ? (opts.jwks || (opts.fetchJwks ? await opts.fetchJwks().catch(() => null) : null)) : null;
+        const tv = !hasTok ? { ok: null, why: "the record carries no identity token" } : jwks ? await verifyWitnessToken(rec.token, sth && sth.sha256, jwks) : { ok: null, why: "no issuer key set given" };
+        const both = hasTok && hasCos ? (cv.ok === false || tv.ok === false ? false : cv.ok === true && tv.ok === true ? true : null) : hasCos ? cv.ok : tv.ok;
         const r = sth ? await logObserve(store, sth, o) : { state: "invalid" };
-        witnessed = { batch: w.batch, sha256: sth && sth.sha256, at: rec.at || null, run_id: tv.claims ? tv.claims.run_id : (rec.run && rec.run.run_id) || null, token: tv.ok, why: tv.why, observed: r.state };
-        if (tv.ok === false)
+        witnessed = { batch: w.batch, sha256: sth && sth.sha256, at: rec.at || null, run_id: tv.claims ? tv.claims.run_id : (rec.run && rec.run.run_id) || null, token: hasTok ? tv.ok : null, cosig: hasCos ? cv.ok : null, ok: both,
+            why: [hasCos ? "co-signature: " + cv.why : null, hasTok ? "token: " + tv.why : null].filter(Boolean).join("; ") || tv.why, observed: r.state };
+        if (both === false)
             witnessed.warning = "the witness record does not carry a valid co-signature for this head";
-        if (tv.ok === true && r.state !== "invalid")
+        if (both === true && r.state !== "invalid")
             store.witnessed = { batch: w.batch, sha256: sth.sha256, at: witnessed.at, run_id: witnessed.run_id };
         const held = Object.keys(store.heads).map(Number).filter((k) => k < w.batch);
         const lo = held.length ? Math.max(Math.min(...held), w.batch - (opts.maxWalk || 200)) : w.batch;
