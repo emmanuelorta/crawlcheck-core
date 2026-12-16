@@ -3,7 +3,7 @@
 ## 1.18.0 (unreleased)
 
 - `observer_identity(checks)`: reads `checks["observer_identity"]`, falling back to the deprecated `checks["github_identity"]` (served until 2027-06-16).
-- `WITNESS_TOKEN_ISSUER` (same value as `GITHUB_OIDC_ISSUER`, which stays).
+- `WITNESS_TOKEN_ISSUER`: the witness token's expected issuer.
 - Witness-token verdict texts name "the token issuer" instead of a vendor. The checks are unchanged.
 
 ## 1.17.3 (2026-12-09)

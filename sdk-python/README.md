@@ -180,7 +180,7 @@ from crawlcheck import CrawlCheck, new_log_store
 store = json.load(open("cc-log.json")) if os.path.exists("cc-log.json") else new_log_store()
 client = CrawlCheck(log_store=store)
 client.resolve("example.com")
-r = client.log_check()          # current head, GitHub's witness co-signature (RS256, checked here), the chain down to your heads
+r = client.log_check()          # current head, the outside witness's co-signature (checked here), the chain down to your heads
 print(r["summary"])
 json.dump(client.log, open("cc-log.json", "w"))
 ```

@@ -266,12 +266,12 @@ import { CrawlCheck, newLogStore } from "@crawlcheck/sdk";
 const store = fs.existsSync("cc-log.json") ? JSON.parse(fs.readFileSync("cc-log.json", "utf8")) : newLogStore();
 const client = new CrawlCheck({ logStore: store });
 await client.resolve("example.com");                 // the answer's head is checked against the store
-const r = await client.logCheck();                   // current head + GitHub's witness co-signature + the chain down to your heads
+const r = await client.logCheck();                   // current head + the outside witness's co-signature + the chain down to your heads
 console.log(r.summary);                              // "consistent: ..." or "SPLIT VIEW: ..."
 fs.writeFileSync("cc-log.json", JSON.stringify(client.log));
 ```
 
-`logCheck` verifies the outside witness: a GitHub Actions run re-checks the chain and co-signs the newest head with a GitHub OIDC token (RS256, GitHub's key) whose audience is the head's digest. A head the witness's chain does not contain shows up as a fork. Heads newer than the witnessed one are listed as `unwitnessed`. Clients can also swap heads directly: `logHeads(store)` on one side, `await client.logGossip(heads)` on the other. If you call `logObserve` or `logGossip` yourself, pass `{ keyPolicy }` (from `publishedKeyPolicy()`) or `{ publishedKids }`: without either a head is checked against its own key only and is kept marked `issuer_checked: false`. `logPrune(store, { keyPolicy })` re-checks a saved store and drops what no published key signed. If you keep a log store on disk between runs, it is worth passing it through `logPrune` once with this version before you rely on it, so that anything an earlier release kept without a key check is tidied away. Forks are reported to `/api/v1/log/gossip` (pass `{ report: false }` to skip).
+`logCheck` verifies the outside witness's co-signature of the newest head: a separate system re-checks the chain and signs a token whose audience is the head's digest, and the token is checked here against the issuer's published key. A head the witness's chain does not contain shows up as a fork. Heads newer than the witnessed one are listed as `unwitnessed`. Clients can also swap heads directly: `logHeads(store)` on one side, `await client.logGossip(heads)` on the other. If you call `logObserve` or `logGossip` yourself, pass `{ keyPolicy }` (from `publishedKeyPolicy()`) or `{ publishedKids }`: without either a head is checked against its own key only and is kept marked `issuer_checked: false`. `logPrune(store, { keyPolicy })` re-checks a saved store and drops what no published key signed. If you keep a log store on disk between runs, it is worth passing it through `logPrune` once with this version before you rely on it, so that anything an earlier release kept without a key check is tidied away. Forks are reported to `/api/v1/log/gossip` (pass `{ report: false }` to skip).
 
 ## Errors
 
