@@ -199,3 +199,23 @@ test("groupFor: Bingbot follows an msnbot group when the file has none for bingb
   // the fallback never reaches another crawler
   assert.equal(pathAllowed(groupFor(parseGroups("User-agent: msnbot\nDisallow: /\n"), "Googlebot"), "/"), true);
 });
+
+// A named group that answers a `*` Disallow with an Allow for the same path has made a stated exception.
+const SHADOW_BASE = "User-agent: *\nDisallow: /r/\nDisallow: /backup/\n\n";
+test("a named group that silently leaves out a * Disallow is still reported", () => {
+  const s = shadowedGroups(parseGroups(SHADOW_BASE + "User-agent: Googlebot\nAllow: /\nDisallow: /backup/\n"));
+  assert.equal(s.length, 1); assert.deepEqual(s[0].missing, ["/r/"]);
+  assert.equal(shadowedGroups(parseGroups(SHADOW_BASE + "User-agent: GPTBot\nAllow: /\n")).length, 1, "Allow: / excuses nothing");
+  assert.equal(shadowedGroups(parseGroups(SHADOW_BASE + "User-agent: Googlebot\nAllow: /r/x\nDisallow: /backup/\n")).length, 1, "an Allow for a different path does not excuse");
+});
+test("an Allow for exactly the * Disallow path is a stated exception, not shadowing", () => {
+  assert.equal(shadowedGroups(parseGroups(SHADOW_BASE + "User-agent: Googlebot\nAllow: /\nAllow: /r/\nDisallow: /backup/\n")).length, 0);
+});
+test("crawlcheck.io's robots.txt (as served 2026-12-15) reports no shadowed group", () => {
+  const txt = readFileSync(new URL("./fixtures/crawlcheck.io.robots-2026-12-15.txt", import.meta.url), "utf8");
+  assert.deepEqual(shadowedGroups(parseGroups(txt)).map((g) => g.uas), []);
+});
+test("crawlcheck.io's live robots.txt reports no shadowed group", { skip: !process.env.CC_LIVE }, async () => {
+  const txt = await (await fetch("https://crawlcheck.io/robots.txt")).text();
+  assert.deepEqual(shadowedGroups(parseGroups(txt)).map((g) => g.uas), []);
+});

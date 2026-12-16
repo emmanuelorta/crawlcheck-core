@@ -816,7 +816,7 @@ User-agent: GPTBot
 Allow: /
 ```
 
-GPTBot no longer sees `Disallow: /wp-admin/` — the `*` group stops applying to it entirely. Sites that add an allowlist for AI agents routinely void every rule they thought still held. `shadowedGroups()` lists each named group and the `*` disallows it lost. This was found on our own sites first: [how to block AI crawlers](https://crawlcheck.io/guides/how-to-block-ai-crawlers) and the glossary entry for [user-agent group](https://crawlcheck.io/glossary#user-agent-group).
+GPTBot no longer sees `Disallow: /wp-admin/` — the `*` group stops applying to it entirely. Sites that add an allowlist for AI agents routinely void every rule they thought still held. `shadowedGroups()` lists each named group and the `*` disallows it lost. A group that answers a `*` disallow with an `Allow` for exactly the same path has made that exception on purpose, and that path is not reported (since 15 December 2026, matching the hosted scanner). `Allow: /` excuses nothing: it is how an allowlist group drops the `*` rules, so a group with only `Allow: /` is still reported, and so is any `*` disallow a group leaves out without saying so. This was found on our own sites first: [how to block AI crawlers](https://crawlcheck.io/guides/how-to-block-ai-crawlers) and the glossary entry for [user-agent group](https://crawlcheck.io/glossary#user-agent-group).
 
 ### API
 

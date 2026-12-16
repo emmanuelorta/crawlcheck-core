@@ -192,7 +192,10 @@ export function shadowedGroups(groups) {
     // 2026-10-06 on 139,788 homepages: 83% of sites blocking an AI crawler carried the finding, almost all for this reason.
     const covers = function (o, p) { if (o === p) return true; if (o.indexOf("*") < 0 && o.indexOf("$") < 0) return p.indexOf(o) === 0;
       try { const re = new RegExp("^" + o.replace(/[.+?^{}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\?\$$/, "$")); return re.test(p.replace(/\*/g, "").replace(/\$$/, "")); } catch (e) { return own.indexOf(p) > -1; } };
-    const missing = starDis.filter(function (p) { return !own.some(function (o) { return covers(o, p); }); });
+    // An Allow for the very same path as a `*` Disallow is a stated exception (the group says on purpose that it may
+    // fetch that path), not an omission. `Allow: /` excuses nothing: it is how an allowlist group forgets the `*` rules.
+    const ownAllow = (g.rules || []).filter(function (r) { return r.allow && r.path !== "" && r.path !== "/" && r.path !== "/*"; }).map(function (r) { return r.path; });
+    const missing = starDis.filter(function (p) { return !own.some(function (o) { return covers(o, p); }) && ownAllow.indexOf(p) < 0; });
     if (!missing.length) continue;
     const hits = (g.uas || []).filter(function (u) { return known[String(u).toLowerCase()]; });
     if (!hits.length) { unknownGroups++; continue; }
