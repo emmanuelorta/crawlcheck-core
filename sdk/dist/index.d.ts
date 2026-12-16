@@ -1002,6 +1002,10 @@ export interface ClientOptions {
     logStore?: LogStore;
     /** Revocation store (newRevocationStore()). syncRevocations() fills it; guard() refuses a listed domain for a listed action without a network call. Default: a fresh, empty store. */
     revocationStore?: RevocationStore;
+    /** The agent name sent with every preflight and guard() that does not pass its own (agent=). Default: the CRAWLCHECK_AGENT
+     *  environment variable, else the running app's package name (npm_package_name), else "unnamed-sdk-client" with one console
+     *  warning. Name your agent truthfully: an unnamed call cannot be counted or trusted. */
+    agent?: string;
     /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
     privateLookups?: boolean;
 }
@@ -1020,8 +1024,12 @@ export interface ConformanceResult {
     diffs: string[];
     must_reject: string | null;
 }
+/** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
+export declare const SDK_VERSION = "1.17.1";
 export declare class CrawlCheck {
     readonly base: string;
+    /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
+    readonly agent: string;
     private readonly key?;
     private readonly f;
     private readonly extra;

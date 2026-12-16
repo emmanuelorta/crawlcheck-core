@@ -429,6 +429,10 @@ export interface ClientOptions {
   logStore?: LogStore;
   /** Revocation store (newRevocationStore()). syncRevocations() fills it; guard() refuses a listed domain for a listed action without a network call. Default: a fresh, empty store. */
   revocationStore?: RevocationStore;
+  /** The agent name sent with every preflight and guard() that does not pass its own (agent=). Default: the CRAWLCHECK_AGENT
+   *  environment variable, else the running app's package name (npm_package_name), else "unnamed-sdk-client" with one console
+   *  warning. Name your agent truthfully: an unnamed call cannot be counted or trusted. */
+  agent?: string;
   /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
   privateLookups?: boolean;
 }
@@ -446,8 +450,22 @@ export class CrawlCheckError extends Error {
 
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
+/** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
+export const SDK_VERSION = "1.17.1";
+const SDK_UNNAMED = "unnamed-sdk-client";
+let sdkWarned = false;
+function sdkDefaultAgent(): string {
+  const env = (globalThis as any).process?.env ?? {};
+  const a = String(env.CRAWLCHECK_AGENT || env.npm_package_name || "").trim();
+  if (a) return a.slice(0, 60);
+  if (!sdkWarned) { sdkWarned = true; try { console.warn("[crawlcheck] No agent name set: pass new CrawlCheck({ agent: \"<your agent name>\" }) or set CRAWLCHECK_AGENT. Calls are sent as \"" + SDK_UNNAMED + "\", which cannot be counted or trusted. https://crawlcheck.io/for-agents"); } catch { } }
+  return SDK_UNNAMED;
+}
+
 export class CrawlCheck {
   readonly base: string;
+  /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
+  readonly agent: string;
   private readonly key?: string;
   private readonly f: typeof fetch;
   private readonly extra: Record<string, string>;
@@ -459,6 +477,7 @@ export class CrawlCheck {
   readonly privateLookups: boolean;
   constructor(opts: ClientOptions = {}) {
     this.base = (opts.base ?? "https://crawlcheck.io").replace(/\/+$/, "");
+    this.agent = (opts.agent && String(opts.agent).trim()) || sdkDefaultAgent();
     this.key = opts.key; this.extra = opts.headers ?? {}; this.log = opts.logStore ?? newLogStore(); this.revocations = opts.revocationStore ?? newRevocationStore(); this.privateLookups = !!opts.privateLookups;
     const f = opts.fetch ?? (globalThis as any).fetch;
     if (typeof f !== "function") throw new Error("no fetch available: pass { fetch } (Node 18+ and every browser have one)");
@@ -566,7 +585,7 @@ export class CrawlCheck {
   /** The policy engine: a signed decision receipt (allow | warn | require_confirmation | block | unsupported). A policy can only make the decision stricter. */
   async preflight(domain: string, action: Action = "read", opts: PreflightOptions = {}): Promise<DecisionReceipt> {
     const b: JsonObject = { domain, action };
-    if (opts.agent) b.agent = opts.agent; if (opts.template) b.template = opts.template; if (opts.policy) b.policy = opts.policy; if (opts.nonce) b.nonce = opts.nonce; if (opts.operation) b.operation = opts.operation as unknown as JsonObject;
+    b.agent = opts.agent || this.agent; if (opts.template) b.template = opts.template; if (opts.policy) b.policy = opts.policy; if (opts.nonce) b.nonce = opts.nonce; if (opts.operation) b.operation = opts.operation as unknown as JsonObject;
     if (opts.mcp && opts.mcp.url) b.mcp = (opts.mcp.tools_sha256 ? { url: opts.mcp.url, tools_sha256: opts.mcp.tools_sha256 } : { url: opts.mcp.url }) as unknown as JsonObject;
     return this.post("/api/v1/preflight", b) as unknown as Promise<DecisionReceipt>;
   }
@@ -792,6 +811,8 @@ export class CrawlCheck {
     const u = new URL(path, this.base + "/");
     if (query) for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, Array.isArray(v) ? v.join(",") : String(v));
     const h: Record<string, string> = Object.assign({ accept: "application/json" }, this.extra);
+    // 1.17.1: the SDK names itself. In a browser User-Agent cannot be set, so it goes in X-CrawlCheck-Client (allowed by the API's CORS).
+    if (!Object.keys(h).some((k) => k.toLowerCase() === "user-agent")) { if (typeof (globalThis as any).window === "undefined" && typeof (globalThis as any).document === "undefined") h["user-agent"] = "crawlcheck-sdk-js/" + SDK_VERSION; else h["x-crawlcheck-client"] = "crawlcheck-sdk-js/" + SDK_VERSION; }
     if (this.key) h["x-crawlcheck-key"] = this.key;
     if (body !== undefined) h["content-type"] = "application/json";
     const r = await this.f(u.toString(), { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });

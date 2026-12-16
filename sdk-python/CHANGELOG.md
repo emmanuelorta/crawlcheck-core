@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.1 (2026-12-16)
+
+- `agent` client option: the agent name every `preflight()` and `guard()` sends when a call passes none, so `with_preflight` connect guards are named too. Default: `CRAWLCHECK_AGENT`, else the running script's name, else `unnamed-sdk-client` with one warning. The client already sends `User-Agent: crawlcheck-python/<version>`. Same change as @crawlcheck/sdk 1.17.1.
+
 ## 1.18.0 (2026-12-16)
 
 - `observer_identity(checks)`: reads `checks["observer_identity"]`, falling back to the deprecated `checks["github_identity"]` (served until 2027-06-16).

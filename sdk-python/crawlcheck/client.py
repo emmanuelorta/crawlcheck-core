@@ -14,7 +14,7 @@ from . import log as _log
 from .staple import staple_check, staple_from_headers
 from .revocations import new_revocation_store, apply_revocations, revoked_for
 
-VERSION = "1.18.0"
+VERSION = "1.18.1"
 ACTIONS = ("read", "cite", "connect", "transact", "administer")
 
 
@@ -156,6 +156,28 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+UNNAMED_AGENT = "unnamed-sdk-client"
+_warned_unnamed = False
+
+
+def _default_agent():
+    import os
+    import sys
+    global _warned_unnamed
+    a = (os.environ.get("CRAWLCHECK_AGENT") or "").strip()
+    if not a:
+        main = getattr(sys.modules.get("__main__"), "__file__", None) or (sys.argv[0] if sys.argv and sys.argv[0] not in ("", "-c", "-m") else "")
+        base = os.path.splitext(os.path.basename(main or ""))[0]
+        a = base if base and base not in ("__main__", "pytest", "ipykernel_launcher", "python") else ""
+    if a:
+        return a[:60]
+    if not _warned_unnamed:
+        _warned_unnamed = True
+        import warnings
+        warnings.warn('[crawlcheck] No agent name set: pass CrawlCheck(agent="<your agent name>") or set CRAWLCHECK_AGENT. Calls are sent as "' + UNNAMED_AGENT + '", which cannot be counted or trusted. https://crawlcheck.io/for-agents', stacklevel=3)
+    return UNNAMED_AGENT
+
+
 GUARDED_SAFE_HEADERS = ("accept", "accept-language", "accept-encoding", "user-agent", "cache-control", "pragma")
 
 
@@ -181,7 +203,10 @@ def _no_redirect_request(method, url, headers, data, timeout):
 class CrawlCheck:
     """client = CrawlCheck(key=None)   # a licence key is optional; it unlocks full findings for licensed domains"""
 
-    def __init__(self, key=None, base="https://crawlcheck.io", timeout=30, log_store=None, revocation_store=None, private_lookups=False, headers=None):
+    def __init__(self, key=None, base="https://crawlcheck.io", timeout=30, log_store=None, revocation_store=None, private_lookups=False, headers=None, agent=None):
+        # 1.18.1: the agent name preflight() and guard() send when a call passes none. Default: CRAWLCHECK_AGENT, else the running
+        # script's name, else "unnamed-sdk-client" with one warning. Name your agent truthfully: an unnamed call cannot be counted or trusted.
+        self.agent = (str(agent).strip() if agent else "") or _default_agent()
         self.key, self.base, self.timeout = key, base.rstrip("/"), timeout
         self.headers = dict(headers or {})   # extra headers for every request to CrawlCheck (same as the JS client's headers option)
         self._kids = None
@@ -296,9 +321,7 @@ class CrawlCheck:
         """The policy engine: a signed decision receipt (allow | warn | require_confirmation | block | unsupported).
         policy keys: max_age_hours, on_warn (warn|require_confirmation|block), require_entity, human_approval[], allow[], deny[].
         A policy can only make the decision stricter."""
-        b = {"domain": domain, "action": action}
-        if agent:
-            b["agent"] = agent
+        b = {"domain": domain, "action": action, "agent": agent or self.agent}
         if template:
             b["template"] = template
         if policy:
@@ -425,7 +448,7 @@ class CrawlCheck:
             return False, None
         try:
             b = {"domain": domain, "action": action, "nonce": nonce}
-            for k, v in (("agent", agent), ("template", template), ("policy", policy), ("operation", operation)):
+            for k, v in (("agent", agent or self.agent), ("template", template), ("policy", policy), ("operation", operation)):
                 if v:
                     b[k] = v
             rc = self._req("POST", "/api/v1/preflight", body=b)

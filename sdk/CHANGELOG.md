@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.1 (2026-12-16)
+
+- The client names itself: requests carry `User-Agent: crawlcheck-sdk-js/<version>` (in a browser, where User-Agent cannot be set, `X-CrawlCheck-Client`). A User-Agent you set in `headers` is kept.
+- `agent` client option: the agent name every `preflight` and `guard()` sends when a call passes none, so MCP connect guards (`withPreflight`, `withContinuity`) are named too. Default: `CRAWLCHECK_AGENT`, else the running app's package name, else `unnamed-sdk-client` with one console warning. `SDK_VERSION` exported.
+
 ## 1.17.0 (2026-12-16)
 
 - `observerIdentity(checks)`: reads `checks.observer_identity`, the new name for whether a second-observer reading's key is bound to a signed run identity, and falls back to `checks.github_identity` (deprecated, served until 2027-06-16).

@@ -284,8 +284,28 @@ export class CrawlCheckError extends Error {
     /** true when the answer was "this needs a licence for the domain (or the owner's session)". */
     get locked() { return this.status === 403; }
 }
+/** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
+export const SDK_VERSION = "1.17.1";
+const SDK_UNNAMED = "unnamed-sdk-client";
+let sdkWarned = false;
+function sdkDefaultAgent() {
+    const env = globalThis.process?.env ?? {};
+    const a = String(env.CRAWLCHECK_AGENT || env.npm_package_name || "").trim();
+    if (a)
+        return a.slice(0, 60);
+    if (!sdkWarned) {
+        sdkWarned = true;
+        try {
+            console.warn("[crawlcheck] No agent name set: pass new CrawlCheck({ agent: \"<your agent name>\" }) or set CRAWLCHECK_AGENT. Calls are sent as \"" + SDK_UNNAMED + "\", which cannot be counted or trusted. https://crawlcheck.io/for-agents");
+        }
+        catch { }
+    }
+    return SDK_UNNAMED;
+}
 export class CrawlCheck {
     base;
+    /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
+    agent;
     key;
     f;
     extra;
@@ -297,6 +317,7 @@ export class CrawlCheck {
     privateLookups;
     constructor(opts = {}) {
         this.base = (opts.base ?? "https://crawlcheck.io").replace(/\/+$/, "");
+        this.agent = (opts.agent && String(opts.agent).trim()) || sdkDefaultAgent();
         this.key = opts.key;
         this.extra = opts.headers ?? {};
         this.log = opts.logStore ?? newLogStore();
@@ -453,8 +474,7 @@ export class CrawlCheck {
     /** The policy engine: a signed decision receipt (allow | warn | require_confirmation | block | unsupported). A policy can only make the decision stricter. */
     async preflight(domain, action = "read", opts = {}) {
         const b = { domain, action };
-        if (opts.agent)
-            b.agent = opts.agent;
+        b.agent = opts.agent || this.agent;
         if (opts.template)
             b.template = opts.template;
         if (opts.policy)
@@ -787,6 +807,13 @@ export class CrawlCheck {
                 if (v !== undefined && v !== null)
                     u.searchParams.set(k, Array.isArray(v) ? v.join(",") : String(v));
         const h = Object.assign({ accept: "application/json" }, this.extra);
+        // 1.17.1: the SDK names itself. In a browser User-Agent cannot be set, so it goes in X-CrawlCheck-Client (allowed by the API's CORS).
+        if (!Object.keys(h).some((k) => k.toLowerCase() === "user-agent")) {
+            if (typeof globalThis.window === "undefined" && typeof globalThis.document === "undefined")
+                h["user-agent"] = "crawlcheck-sdk-js/" + SDK_VERSION;
+            else
+                h["x-crawlcheck-client"] = "crawlcheck-sdk-js/" + SDK_VERSION;
+        }
         if (this.key)
             h["x-crawlcheck-key"] = this.key;
         if (body !== undefined)
