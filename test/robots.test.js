@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { crawlerPolicy, parseGroups, shadowedGroups, groupFor, pathAllowed, rootAllowed, starGroup, ruleMatches, decide, AGENTS } from "../src/robots.js";
+import { crawlerPolicy, parseGroups, shadowedGroups, driftedGroups, groupFor, pathAllowed, rootAllowed, starGroup, ruleMatches, decide, AGENTS } from "../src/robots.js";
 
 const fx = (n) => readFileSync(new URL("./fixtures/" + n, import.meta.url), "utf8");
 
@@ -218,4 +218,45 @@ test("crawlcheck.io's robots.txt (as served 2026-12-15) reports no shadowed grou
 test("crawlcheck.io's live robots.txt reports no shadowed group", { skip: !process.env.CC_LIVE }, async () => {
   const txt = await (await fetch("https://crawlcheck.io/robots.txt")).text();
   assert.deepEqual(shadowedGroups(parseGroups(txt)).map((g) => g.uas), []);
+});
+
+// The other direction: a named group that closes a folder `*` keeps an Allow exception open in.
+const DRIFT_STAR = "User-agent: *\nAllow: /\nAllow: /assets/css/\nDisallow: /assets/\nDisallow: /admin/\n\n";
+test("a named group that drops a * Allow exception is reported as drift", () => {
+  const d = driftedGroups(parseGroups(DRIFT_STAR + "User-agent: Googlebot\nAllow: /\nDisallow: /assets/\nDisallow: /admin/\n"));
+  assert.equal(d.length, 1);
+  assert.deepEqual(d[0].uas, ["googlebot"]);
+  assert.deepEqual(d[0].blocked, [{ path: "/assets/css/", closed_by: "/assets/" }]);
+  assert.deepEqual(d[0].add, ["Allow: /assets/css/"]);
+  // the same file is NOT shadowing: every * Disallow is repeated
+  assert.equal(shadowedGroups(parseGroups(DRIFT_STAR + "User-agent: Googlebot\nAllow: /\nDisallow: /assets/\nDisallow: /admin/\n")).length, 0);
+});
+test("drift: silent when the named group repeats the Allow, inherits *, refuses the whole site, or is unknown", () => {
+  assert.equal(driftedGroups(parseGroups(DRIFT_STAR + "User-agent: Googlebot\nAllow: /assets/css/\nDisallow: /assets/\n")).length, 0, "repeats the Allow");
+  assert.equal(driftedGroups(parseGroups(DRIFT_STAR)).length, 0, "no named group");
+  assert.equal(driftedGroups(parseGroups(DRIFT_STAR + "User-agent: GPTBot\nDisallow: /\n")).length, 0, "whole-site refusal is deliberate");
+  const u = driftedGroups(parseGroups(DRIFT_STAR + "User-agent: SomeUnknownBot\nDisallow: /assets/\n"));
+  assert.equal(u.length, 0); assert.equal(u.unrecognised_groups, 1);
+  assert.equal(driftedGroups(parseGroups("User-agent: *\nAllow: /\nDisallow: /assets/\n\nUser-agent: Googlebot\nDisallow: /assets/\n")).length, 0, "Allow: / is not an exception");
+  assert.equal(driftedGroups(parseGroups("User-agent: Googlebot\nDisallow: /assets/\n")).length, 0, "no * group");
+});
+test("drift: a named group that does not close the folder is not reported", () => {
+  assert.equal(driftedGroups(parseGroups(DRIFT_STAR + "User-agent: Googlebot\nDisallow: /admin/\n")).length, 0);
+});
+test("drift: wildcard Allow exceptions are tested on the path they open", () => {
+  const d = driftedGroups(parseGroups("User-agent: *\nDisallow: /assets/\nAllow: /assets/*.css$\n\nUser-agent: bingbot\nDisallow: /assets/\n"));
+  assert.equal(d.length, 1); assert.equal(d[0].blocked[0].path, "/assets/*.css$");
+});
+test("crawlerPolicy carries drift and marks the affected agents", () => {
+  const p = crawlerPolicy(DRIFT_STAR + "User-agent: Googlebot\nAllow: /\nDisallow: /assets/\n", false, "/assets/css/site.css");
+  assert.equal(p.drift_groups, 1);
+  const gb = p.agents.find((a) => a.ua === "Googlebot"); const gpt = p.agents.find((a) => a.ua === "GPTBot");
+  assert.equal(gb.rules_drifted, true); assert.equal(gb.allowed, false);
+  assert.equal(gpt.rules_drifted, false); assert.equal(gpt.allowed, true);
+});
+test("real-world file: four named groups drop the two * Allow exceptions", () => {
+  const d = driftedGroups(parseGroups(fx("robots-drift-sample.txt")));
+  assert.deepEqual(d.map((g) => g.uas[0]), ["googlebot", "gptbot", "ahrefsbot", "mj12bot"]);
+  d.forEach((g) => assert.equal(g.blocked_count, 2));
+  assert.equal(shadowedGroups(parseGroups(fx("robots-drift-sample.txt"))).length, 0, "invisible to the shadowing check");
 });
