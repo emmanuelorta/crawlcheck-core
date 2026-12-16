@@ -4,7 +4,7 @@ name: publish-sdk
 #           workflow "publish-sdk.yml", environment (blank).
 #   npm   - Trusted Publishing (OIDC): @crawlcheck/sdk lists emmanuelorta/crawlcheck-core publish-sdk.yml as its
 #           trusted publisher. Publishing from a public repo lets npm attach PROVENANCE (sigstore attestation), which
-#           it refuses for a private repo (E422) - the reason this moved here from emmanuelorta/crawlcheck on 2026-10-29.
+#           it refuses for a private repo (E422).
 on:
   workflow_dispatch:
     inputs:

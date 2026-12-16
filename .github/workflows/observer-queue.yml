@@ -1,7 +1,6 @@
 name: Queue observer
-# A second network for CrawlCheck at no cost: this public repository's GitHub-hosted runner (Microsoft Azure) takes
-# tasks from CrawlCheck's public observation queue twice an hour and posts signed readings as gha:emmanuelorta/crawlcheck-core.
-# Public repositories run GitHub-hosted jobs free of charge. No secret: the run is proven by a GitHub OIDC token.
+# Takes tasks from CrawlCheck's public observation queue twice an hour and posts signed readings from this
+# repository's runner as gha:emmanuelorta/crawlcheck-core. No secret: the run is proven by a GitHub OIDC token.
 on:
   schedule:
     - cron: "11 * * * *"

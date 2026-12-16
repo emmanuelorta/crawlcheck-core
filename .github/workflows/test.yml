@@ -1,8 +1,7 @@
 name: test
 # Runs on pushes to main and on every pull request. Not on pushes to
-# other branches: multi-directory changes land through the web upload form
-# one directory per commit, so an intermediate commit on a working branch is
-# expected to be red and must not page anyone. The PR run tests the head.
+# other branches: an intermediate commit on a working branch may be red and
+# must not page anyone. The PR run tests the head.
 on:
   push:
     branches: [main]
