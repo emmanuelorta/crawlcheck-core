@@ -3,7 +3,7 @@
 Before your agent reads, cites, connects to or transacts with a domain, ask CrawlCheck. No dependencies; Python 3.8+.
 
 ```
-pip install https://crawlcheck.io/sdk/crawlcheck-1.0.1-py3-none-any.whl
+pip install crawlcheck
 ```
 
 ```python

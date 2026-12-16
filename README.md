@@ -73,6 +73,707 @@ Clients that only speak stdio can bridge with `npx mcp-remote https://crawlcheck
 
 Call `preflight` before you read, cite, connect to or transact with a site or MCP server you have not verified, and follow its decision.
 
+### Tool reference
+
+Each tool's name, description and input schema exactly as `tools/list` on `https://crawlcheck.io/mcp` returns them (read 15 December 2026). The live server is the source of truth; call `tools/list` for the current definitions and output schemas.
+
+#### `preflight`
+
+Use this before you read, cite, connect to, transact with or administer one domain; for the evidence behind it use resolve_domain, and to compare sites use best_source. It returns one signed go/no-go decision (allow, warn, require_confirmation, block or unsupported) for that action. Pass agent (your crawler token) to have robots.txt checked. For a fresh graded audit use scan_domain.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Bare domain, e.g. example.com"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "read",
+        "cite",
+        "connect",
+        "transact",
+        "administer"
+      ],
+      "description": "What you are about to do (default read)"
+    },
+    "agent": {
+      "type": "string",
+      "description": "Your crawler user-agent token, e.g. GPTBot"
+    },
+    "template": {
+      "type": "string",
+      "description": "safe_citation, safe_data_retrieval, safe_api_connect, safe_mcp_tool, safe_commerce, safe_oauth or support_escalation"
+    },
+    "policy": {
+      "type": "object",
+      "description": "max_age_hours, on_warn (warn|require_confirmation|block), require_entity, human_approval[], allow[], deny[]"
+    }
+  }
+}
+```
+
+#### `best_source`
+
+Use this to choose between several sites (2 to 10 domains, or a trade and city); for one site you already chose use preflight. It ranks the candidates by what CrawlCheck verified, with signed reasons for and against each, and groups sites that share a phone number or homepage text as one network. For one site's full record use resolve_domain.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Candidate sites, bare domains, up to 10"
+    },
+    "trade": {
+      "type": "string",
+      "description": "e.g. tree service"
+    },
+    "city": {
+      "type": "string",
+      "description": "e.g. Denver"
+    }
+  }
+}
+```
+
+#### `resolve_domain`
+
+Use this for the evidence about one domain, not just a verdict; for a single go/no-go use preflight, for a fresh scan scan_domain. It returns the signed record: what the site claims, what each crawler is served, who controls it, a decision per action and what changed, with time and evidence for each. It does not scan; a never-measured domain gets a partial answer. For one past scan's archive use machine_record.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Bare domain, e.g. example.com"
+    }
+  }
+}
+```
+
+#### `field_check`
+
+Returns a signed verdict on one business fact you hold (phone, address, hours or service area), checked against the business's own site and its dated history. Verdicts include matches, former_value, not_this_business and not_published. Use before repeating or acting on a business's contact details. For the whole record about the domain use resolve_domain.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain",
+    "field",
+    "value"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Bare domain of the business, e.g. example.com"
+    },
+    "field": {
+      "type": "string",
+      "description": "Business fact to verify: phone, address, hours, or service_area.",
+      "enum": [
+        "phone",
+        "address",
+        "hours",
+        "service_area"
+      ]
+    },
+    "value": {
+      "type": "string",
+      "description": "The value you hold: a 10-digit number, a street address, a week (Mo-Fr 08:00-17:00) or a moment (Sa 10:00), or a place name"
+    }
+  }
+}
+```
+
+#### `scan_domain`
+
+Use this to measure a site now; for a stored answer without scanning use resolve_domain or machine_record. It scans the domain (several seconds) and returns a graded record: grade, score, section scores, findings, report link. A domain scanned in the last 2 minutes returns that report, marked reused: true. A null grade means not measured (refused, unreachable or not a site), not low. The scanner sends other crawlers' user-agent strings; logs showing those names are not their visits.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "A bare domain such as example.com, or a full URL"
+    }
+  }
+}
+```
+
+#### `list_verified_capabilities`
+
+Use this before relying on a site's declared agent actions; for which agent files it publishes use registry_lookup. It lists the OpenAPI operations, MCP tools, A2A skills and API catalog entries a domain declares, each classed by safety, which ones CrawlCheck called and confirmed, and every mismatch. Reads the latest scan; run scan_domain first if there is none. For a remote MCP endpoint's health use mcp_servers.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose capability evidence to look up."
+    },
+    "verified_only": {
+      "type": "boolean",
+      "description": "Return only the capabilities that were confirmed"
+    }
+  }
+}
+```
+
+#### `mcp_servers`
+
+Lists a domain's MCP endpoints from the official MCP Registry with recorded handshake status, tool count and tool-list drift. Missing observations, observations older than the registry listing, or observations over seven days old can queue fresh remote checks. Use before connecting. For a go/no-go decision use preflight with action connect; for your own release use mcp_precheck.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Bare domain or host, e.g. example.com"
+    }
+  }
+}
+```
+
+#### `verify_crawler_log`
+
+Checks raw access-log lines (up to 200) and returns, for each line that names a crawler, verified, spoofed or unverifiable, by testing the source IP against that operator's published ranges. Use on your own server logs. For crawler traffic seen at crawlcheck.io itself use telemetry; for which crawlers can reach a domain use crawler_path.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "lines"
+  ],
+  "properties": {
+    "lines": {
+      "type": "string",
+      "description": "Up to 200 raw log lines, newline separated"
+    }
+  }
+}
+```
+
+#### `corpus_state`
+
+Use this before generalising from CrawlCheck's dataset; for its headline totals use public_counts. It returns how representative the measured corpus is: distinct domains measured, the split by platform, rendering, size, language and kind, and which groups are under-sampled. No input. For one domain's registry entry use registry_lookup.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+#### `resolve_robots`
+
+Use this for a robots.txt question alone; for where each crawler's real path into the site stops use crawler_path. It returns whether each named answer engine, search crawler and training crawler may fetch one path, read the way crawlers read the file, and flags crawlers whose own group cancels the rules under *. It does not test what crawlers are served. For a corrected file use fix_robots.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose robots.txt rules to evaluate for the supplied path."
+    },
+    "path": {
+      "type": "string",
+      "description": "Path to test, default /"
+    }
+  }
+}
+```
+
+#### `resolve_rights`
+
+Returns, signed, what a site declares AI may do with a page: train, ground, summarize, cite or transact. Each answer is merged from robots.txt, Content-Signal, ai.txt, TDM-Rep, robots meta, X-Robots-Tag and the terms page, with the deciding signal and any conflicts. Use for permission questions; not legal advice. For whether crawlers can actually reach the site use crawler_path.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose published content-use rights to check."
+    },
+    "path": {
+      "type": "string",
+      "description": "Path to answer for, default /"
+    },
+    "agent": {
+      "type": "string",
+      "description": "One crawler product token (e.g. GPTBot) to answer for that agent alone"
+    }
+  }
+}
+```
+
+#### `check_site_safety`
+
+Returns whether a domain is listed as malware or phishing on public block lists, which list says so, and where to check it and request a review. It adds HSTS preload and hacked-site signs from the latest scan; a list not read is reported as unread, never clean. Use when the only question is danger. For a go/no-go decision use preflight.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain to check against malware and phishing listings."
+    }
+  }
+}
+```
+
+#### `draft_llms`
+
+Returns a draft llms file built from the domain's homepage and up to 25 pages it declares, using their titles and descriptions, for the owner to edit before publishing. Use when a site has no llms.txt or a weak one. For a corrected robots.txt use fix_robots; for a starter entitymap.json use fix_entitymap.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose public pages should inform the llms.txt draft."
+    }
+  }
+}
+```
+
+#### `fix_robots`
+
+Returns the domain's served robots file corrected: rules under * copied into named groups that lacked them, a Sitemap line added when missing, or a minimal file when the server answered with HTML. Every change is listed at the top. Use to repair robots.txt. To read what the current file allows each crawler use resolve_robots.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose robots.txt should be inspected for a proposed fix."
+    }
+  }
+}
+```
+
+#### `fix_entitymap`
+
+Returns a starter entity map built from the domain's latest scan: business name, phone, coordinates and declared service areas, with anything the site never stated marked TODO, never guessed. Use when a site has no entitymap.json or a wrong one. Needs a scan on file; run scan_domain first if there is none. For llms.txt use draft_llms.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose public evidence should inform the EntityMap draft."
+    }
+  }
+}
+```
+
+#### `video_check`
+
+Returns a checklist on one YouTube video for search and AI visibility (metadata, chapters, captions, storyboard), each row with what it read and whether it passed or was only measured. Cached for six hours unless fresh is true. Use for one video. For a channel's upload list use video_channel; for how a website embeds its videos use video_site.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "v"
+  ],
+  "properties": {
+    "v": {
+      "type": "string",
+      "description": "Video id or URL"
+    },
+    "fresh": {
+      "type": "boolean",
+      "description": "Bypass the six-hour cache"
+    }
+  }
+}
+```
+
+#### `video_channel`
+
+Returns a YouTube channel's totals and up to 200 of its uploads (id, title, publish date) in the channel's upload-list order. Give the handle or, without one, the channel id. Use to see which videos a channel has; it runs no checks. For the checks on one video use video_check; for how a website embeds the channel's videos use video_site.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": "string",
+      "description": "@channel handle"
+    },
+    "id": {
+      "type": "string",
+      "description": "Channel id, if no handle"
+    }
+  }
+}
+```
+
+#### `video_site`
+
+Returns how a website carries its videos: YouTube embeds, facades and page-builder widgets on the homepage and up to 60 sitemap pages, and its VideoObject markup with any missing required properties. Given a channel handle, also how many of that channel's videos the site carries. For one video use video_check; for a channel's uploads use video_channel.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain to inspect for embedded videos and VideoObject markup."
+    },
+    "handle": {
+      "type": "string",
+      "description": "Optional YouTube channel handle to compare its uploads with the videos found on the site."
+    }
+  }
+}
+```
+
+#### `registry_lookup`
+
+Use this to see which agent files a domain publishes; for whether its declared actions work use list_verified_capabilities. It returns whether the domain is in CrawlCheck's registry and which of llms.txt, agents.md, a media kit, a tested entity graph, an AI access policy and agent-callable surfaces it serves, read by fetching them, never from self-reports or payment. With no domain it lists the registry by shelf.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "A bare domain. Omit for the corpus-wide shelf counts."
+    },
+    "shelf": {
+      "type": "string",
+      "description": "Filter the list to one shelf: llms, agents, mediakit, entity, aipolicy, agentapi"
+    }
+  }
+}
+```
+
+#### `crawler_path`
+
+Use this to find which AI crawlers can actually reach a site; for the robots.txt rules alone use resolve_robots. For each crawler identity (ClaudeBot, GPTBot, Googlebot and others) it returns where its path stops: edge, robots file, page, JSON-LD, sitemap, llms file, entity map. Give agent for one crawler and a one-line answer. Uses the record on file, or scans first. For what a site permits AI to do use resolve_rights.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "domain"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose recorded or live crawler responses to compare."
+    },
+    "agent": {
+      "type": "string",
+      "description": "Identity id or label, e.g. claudebot, GPTBot, Googlebot"
+    },
+    "fresh": {
+      "type": "boolean",
+      "description": "Scan now instead of using the record on file"
+    }
+  }
+}
+```
+
+#### `public_counts`
+
+Use this when quoting a figure about CrawlCheck itself; for dataset coverage by group use corpus_state. It returns CrawlCheck's headline totals with a timestamp: sites measured, scans run, domains in the corpus, crawler visits, sections, findings and guides published. No input. For which crawlers visit CrawlCheck use telemetry.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+#### `telemetry`
+
+Returns verified-crawler traffic observed on CrawlCheck's own site: which named crawlers arrived, how many identity claims were confirmed against operator ranges, and how many were forged. No input. Use as live evidence of which crawlers are active. To verify crawlers in your own server logs use verify_crawler_log.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+#### `fix_mostly_code`
+
+Returns a fix plan for the PAGE_IS_MOSTLY_CODE finding, starting with the homepage's bytes by category. It names the largest blocks and what to do with each, orders the steps with the text ratio after each, and marks the step that clears the finding. Give domain (fetched now) or a report id. For why other findings fired use explain_finding.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose homepage to fetch when no stored report ID is supplied."
+    },
+    "id": {
+      "type": "string",
+      "description": "Report id: plan from the stored scan instead of fetching"
+    }
+  }
+}
+```
+
+#### `fix_stale_cache`
+
+Returns a read-only fix plan for STALE_CACHE_SERVED using current homepage responses. It reports Age, named cache layers, suggested purge order and HTML lifetime. Purge outcomes are predictions; it purges nothing. When Age exceeds one hour, it compares two cache-busting reads with the served response. Give domain or a report id. For why other findings fired use explain_finding.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "Domain whose current homepage cache headers to inspect."
+    },
+    "id": {
+      "type": "string",
+      "description": "Report id; the page is still fetched now, because cache state is live"
+    }
+  }
+}
+```
+
+#### `fix_machine_chain`
+
+Returns a fix plan for the MACHINE_CHAIN_HEAVY finding: the files a crawler reads before the page and the 404s for absent agent files. Then measured reductions, with the chain size after each step and the step that clears the finding. Give domain: measured now, or with a licence key from its latest scan; a report id needs one. For why other findings fired use explain_finding.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "description": "The site's domain. Measured now; with a licence key for it (x-crawlcheck-key), its latest scan on file is used instead"
+    },
+    "id": {
+      "type": "string",
+      "description": "A report id; answers only with a licence key for that report's domain"
+    }
+  }
+}
+```
+
+#### `explain_finding`
+
+Returns why CrawlCheck decided one finding: the rule and its revision, the fetches compared, when the condition held, and proof it is inside the signed record. Give a d1: or f1: id, a domain for its top finding, or domain plus code. Use to audit or dispute a finding. Fix plans exist in fix_robots, fix_entitymap, fix_mostly_code, fix_stale_cache and fix_machine_chain.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "d1: decision id, f1: finding id, or report id"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Bare domain; alone it explains the top finding"
+    },
+    "code": {
+      "type": "string",
+      "description": "Finding code, e.g. STALE_CACHE_SERVED (with domain)"
+    },
+    "path": {
+      "type": "string",
+      "description": "Page path to identify the finding when looking it up by domain and code."
+    }
+  }
+}
+```
+
+#### `machine_record`
+
+Use this to audit one past scan offline; for a new scan use scan_domain, for the current signed answer use resolve_domain. It returns that scan's stored record: subject, grade, every finding, capabilities with verification, and the evidence roots, manifest and verifier links. Give a report, d1:, f1: or manifest id, or a domain for its latest. It never scans.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Report ID, d1: decision ID, f1: finding ID, or manifest SHA-256 for a stored record."
+    },
+    "domain": {
+      "type": "string",
+      "description": "Domain whose most recent stored machine record to return."
+    }
+  }
+}
+```
+
+#### `mcp_precheck`
+
+Returns, signed, what public change logs will record when an MCP server ships a new tool list. It lists tools added or removed, descriptions rewritten, schemas widened, annotation escalations, and whether the version moved. Use before releasing your own server: give its registry name or endpoint, the new tools and version. It calls no tool on it. To check another server use mcp_servers.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "server_name": {
+      "type": "string",
+      "description": "Name in the MCP Registry, e.g. io.github.owner/server"
+    },
+    "endpoint": {
+      "type": "string",
+      "description": "Remote MCP endpoint URL, e.g. https://mcp.example.com/mcp"
+    },
+    "version": {
+      "type": "string",
+      "description": "The new serverInfo.version"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "The new tools/list tools array; omit to read the endpoint live"
+    }
+  }
+}
+```
+
+#### `search_docs`
+
+Use this to find how to call or verify something on CrawlCheck; for observations about a site use resolve_domain or preflight. It searches crawlcheck.io's own pages (guides, API reference, specifications, glossary) and returns the passages that answer a question, an endpoint path or a tool name, best first, each with the address of its section. An empty list means the site does not cover it.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "required": [
+    "q"
+  ],
+  "properties": {
+    "q": {
+      "type": "string",
+      "description": "The question, endpoint path or tool name, up to 400 characters"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "Passages to return, default 6"
+    }
+  }
+}
+```
+
 ## Also in this repository: the SDKs
 
 - **`sdk/`** — [`@crawlcheck/sdk`](https://www.npmjs.com/package/@crawlcheck/sdk) (npm): the typed client for the CrawlCheck API and the zero-dependency offline verifier for signed answers, evidence bundles and receipts. `npm test` runs its suite against production.
