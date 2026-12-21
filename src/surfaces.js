@@ -69,15 +69,26 @@ async function resolvesPublic(host) {
     return addrs.every((a) => (a.family === 6 ? !v6Private(a.address) : !v4Private(a.address)));
   } catch (e) { return true; }   // unresolvable: fetch fails on its own
 }
+// Forward only representation headers when a redirect leaves the starting origin: never the caller's credentials, cookies or
+// custom account headers, and never a request body. Once a chain has left, coming back does not restore them.
+const CROSS_ORIGIN_HEADERS = new Set(["accept", "accept-language", "user-agent"]);
+function crossOriginInit(init) {
+  const safe = {};
+  for (const [k, v] of new Headers((init && init.headers) || {})) if (CROSS_ORIGIN_HEADERS.has(k.toLowerCase())) safe[k] = v;
+  const out = Object.assign({}, init, { method: init && String(init.method).toUpperCase() === "HEAD" ? "HEAD" : "GET", headers: safe });
+  delete out.body; delete out.duplex;
+  return out;
+}
 export async function safeFetch(url, init, opts) {
   const o = opts || {}, max = o.maxRedirects == null ? MAX_REDIRECTS : o.maxRedirects;
-  let u = String(url);
+  let u = String(url), start = null, left = false;
   for (let hop = 0; hop <= max; hop++) {
     const p = new URL(u);
     if (p.protocol !== "https:" && p.protocol !== "http:") throw new Error("blocked: scheme " + p.protocol);
     if (!o.trustedNetwork && (!isPublicHost(p.hostname) || !(await resolvesPublic(p.hostname)))) throw new Error("blocked: non-public address " + p.hostname);
+    if (start === null) start = p.origin; else if (p.origin !== start) left = true;
     // Optional injected fetch makes this same guarded transport testable by the GitHub observer.
-    const res = await (o.fetch || fetch)(u, Object.assign({}, init, { redirect: "manual" }));
+    const res = await (o.fetch || fetch)(u, Object.assign({}, left ? crossOriginInit(init) : init, { redirect: "manual" }));
     const loc = res.headers && res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && loc) {
       try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (e) { }
