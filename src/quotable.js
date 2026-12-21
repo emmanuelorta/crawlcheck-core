@@ -1,6 +1,6 @@
 // crawlcheck-core / quotable.js
-// The quotable-content signals from CrawlCheck (crawlcheck.io), extracted
-// verbatim from the production scanner. ESM, no dependencies.
+// The quotable-content signals from CrawlCheck (crawlcheck.io).
+// ESM, no dependencies.
 //
 // The question this answers is not "is the copy good". It is: when an answer
 // engine wants to state a fact about this page, is there a sentence on it that
@@ -14,15 +14,7 @@
 // fragment), sentence length, and how much of the copy opens in the first
 // person. Navigation, header, footer, forms, script and style are removed first.
 //
-// WHAT THIS MODULE IS AND IS NOT. It publishes the MEASUREMENT: every count and
-// share the production scanner reads from a page, reproducible byte-for-byte
-// against a live scan (see test/quotable.test.js, CC_LIVE=1). It does not
-// publish the SCORING. The thresholds each signal is judged against, the weight
-// the section carries in the overall grade, and the corpus calibration those
-// numbers were set from stay in the service at crawlcheck.io. That split is
-// deliberate and it is the honest one: the reading is a fact about your page and
-// you are entitled to check it, while the calibration took a multi-hundred-site
-// corpus to earn and is the product.
+// It returns readings (counts and shares), not a grade.
 
 import { ldGraphNodes } from "./jsonld.js";
 
@@ -31,7 +23,7 @@ const esc = (s) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 
-// ── QUOTABLE CONTENT (build 194) — measured, not yet scored ─────────────────
+// ── QUOTABLE CONTENT ────────────────────────────────────────────────────────
 // What an answer engine can lift from the page as a self-contained statement:
 // a lead sentence that says what the thing IS, paragraphs short enough to
 // quote whole that carry a fact (a number, a date, a proper noun), question
@@ -106,11 +98,8 @@ export function quoteSignals(html, nodes, nameHint) {
     faq_questions: faqQ, faq_visible: faqVisible, dated: dated, tables: tables };
 }
 
-// Convenience: the production call site, in one call. scan() runs
-//   result.quotable = quoteSignals(html, ldGraphNodes(html), nameHint)
-// and this does the same, parsing the JSON-LD graph for you. The rows, the
-// thresholds and the section score are the service's; this hands back the
-// reading they are computed from.
+// Convenience: quoteSignals(html, ldGraphNodes(html), nameHint) in one call,
+// parsing the JSON-LD graph for you.
 export function quotable(html, nameHint) {
   return { signals: quoteSignals(html, ldGraphNodes(html), nameHint || "") };
 }

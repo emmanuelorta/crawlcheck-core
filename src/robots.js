@@ -1,13 +1,14 @@
 // crawlcheck-core / robots.js
-// The robots.txt policy reader from CrawlCheck (crawlcheck.io), extracted verbatim
-// from the production scanner. No dependencies. ESM.
+// The robots.txt policy reader from CrawlCheck (crawlcheck.io). No dependencies. ESM.
 //
 // What it answers: for each named crawler agent, which user-agent group of a
 // robots.txt file applies to it, whether a given path (and the root) is allowed
-// under that group, and whether naming the agent in its own group has SHADOWED
-// every rule in the `*` group — the defect this module was written to find.
+// under that group, and whether the agent's own group differs from the `*` group
+// in either direction: it SHADOWS a `*` Disallow (refuses less than `*`), or it
+// DRIFTS from a `*` Allow exception (refuses more than `*`). A named group never
+// inherits anything from `*`, so both happen silently.
 //
-// Path matching follows RFC 9309, as production has since 2026-09-30:
+// Path matching follows RFC 9309:
 //   - `*` matches any run of characters anywhere in a rule; a trailing `$`
 //     anchors the end of the path. (Before 0.6.0 this module stripped `*` and
 //     ignored `$`, so `Disallow: /` + `Allow: /$` read as the whole site closed.)
@@ -16,10 +17,9 @@
 //   - Percent-encoding is not normalised: rules and paths are compared as written.
 
 export const AGENTS = [
-// The production agent table, copied from the service unaltered. Every string was
-// taken from real robots.txt files or the operator's own documentation. Roles:
-// answer, search, train, tool, social, regional, retired. Synced from production 2026-11-13
-// (order, labels and roles; test/fixtures/*.expected.json hold the capture).
+// The agent table. Every string was taken from real robots.txt files or the
+// operator's own documentation. Roles: answer, search, train, tool, social,
+// regional, retired.
 ["KlaviyoAIBot","Klaviyo Customer Agent knowledge-source crawler","tool"],["Googlebot-Image","Google image crawler","search"],["Googlebot-News","Google News","search"],
 ["Googlebot-Video","Google video crawler","search"],["Storebot-Google","Google Shopping","search"],["Mediapartners-Google","Google AdSense ad matching; no effect on Search","tool"],
 ["APIs-Google","Google APIs push-notification delivery","tool"],["BingPreview","Bing page snapshots; does not build the index","tool"],["msnbot","Microsoft crawler retired in favour of bingbot","retired"],
@@ -98,7 +98,7 @@ export const UA_FALLBACK = {
   "googlebot-image": ["googlebot"], "googlebot-video": ["googlebot"], "googlebot-news": ["googlebot"],
   // Bing: when a file has a group for msnbot and none for bingbot, Bingbot follows the msnbot group
   // (blogs.bing.com/webmaster, "Bing crawler bingbot on the horizon", June 2010, and "To crawl or not to
-  // crawl", May 2012). A group written for bingbot still wins. Production reads it this way since 2026-11-13.
+  // crawl", May 2012). A group written for bingbot still wins.
   "bingbot": ["msnbot"]
 };
 
@@ -172,39 +172,129 @@ export function rootAllowed(g) {
   return decide(g.rules, "/").allowed;
 }
 
-// A `*` Disallow is shadowed for a named group only when none of that group's own Disallow rules
-// covers it (production shadow2, 2026-10-06: `Disallow: /` already covers every path). Groups that
-// name no agent in AGENTS are counted in `unrecognised_groups`, not reported.
-export function shadowedGroups(groups) {
-  const star = starGroup(groups);
-  if (!star) return [];
-  const starDis = (star.rules || []).filter(function (r) { return !r.allow && r.path !== ""; }).map(function (r) { return r.path; });
-  if (!starDis.length) return [];
+// Both checks below compare each named crawler with the `*` group by DECISION, not by text: a rule is
+// tested on a path it covers, under the `*` rules and under the crawler's own rules. RFC 9309 2.2.1
+// applies to the crawler's side: every group naming the same token (version ignored) is combined, and a
+// named crawler never inherits anything from `*`. Groups that name no agent in AGENTS are counted in
+// `unrecognised_groups`, not reported.
+function tokenOf(u) { return String(u).toLowerCase().replace(/\/.*$/, "").trim(); }
+// Paths a rule covers, in this order: the rule itself with `*` read as nothing; with `*` read as two
+// path segments (wildcard rules only); and one path inside the rule (rules without a trailing `$`), so
+// that a rule is never judged only at its own bare path. Without that last sample, `Disallow: /` read
+// beside `Allow: /$` was tested at `/` alone, where `/$` opens it, and an allowlist group that drops
+// the site-wide Disallow went unreported.
+function samplePaths(rule) {
+  const r = String(rule); const b = r.replace(/\$$/, ""); const bare = b.replace(/\*/g, "");
+  const out = [bare];
+  if (b.indexOf("*") > -1) out.push(b.replace(/\*/g, "x/x"));
+  if (r.charAt(r.length - 1) !== "$") out.push(bare + "x");
+  return out;
+}
+function namedTokens(groups) {
   const known = {};
   AGENTS.forEach(function (a) { known[String(a[0]).toLowerCase()] = true; });
+  const rules = {};
+  for (const g of groups || []) for (const u of g.uas || []) {
+    if (u === "*") continue;
+    const t = tokenOf(u); if (!t) continue;
+    if (!rules[t]) rules[t] = [];
+    (g.rules || []).forEach(function (r) { if (rules[t].indexOf(r) < 0) rules[t].push(r); });
+  }
+  return { known: known, rules: rules };
+}
+// Walks the named groups in file order; `judge(rules)` returns the finding for one crawler's combined
+// rules or null. Each crawler is reported once, under the first group that names it.
+function compareGroups(groups, judge) {
+  const nt = namedTokens(groups); const seen = {};
+  // crawlers whose combined rules are the same rule lines get the same finding: judge each set once
+  const ids = new Map(); const memo = {};
+  const judged = function (rules) {
+    const key = rules.map(function (r) { if (!ids.has(r)) ids.set(r, ids.size); return ids.get(r); }).join(",");
+    if (!Object.prototype.hasOwnProperty.call(memo, key)) memo[key] = judge(rules);
+    return memo[key];
+  };
   const out = []; let unknownGroups = 0;
   for (const g of groups || []) {
     if ((g.uas || []).indexOf("*") > -1) continue;
-    const own = (g.rules || []).filter(function (r) { return !r.allow && r.path !== ""; }).map(function (r) { return r.path; });
-    // a `*` Disallow is only missing if none of the group's OWN Disallow rules covers it the way
-    // robots.txt matching works (longest-prefix, `*` wildcard, `$` end). Exact string comparison reported every site that
-    // blocks an AI crawler with `Disallow: /` as shadowing its `*` rules - `/` already covers every path. Measured
-    // 2026-10-06 on 139,788 homepages: 83% of sites blocking an AI crawler carried the finding, almost all for this reason.
-    const covers = function (o, p) { if (o === p) return true; if (o.indexOf("*") < 0 && o.indexOf("$") < 0) return p.indexOf(o) === 0;
-      try { const re = new RegExp("^" + o.replace(/[.+?^{}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\?\$$/, "$")); return re.test(p.replace(/\*/g, "").replace(/\$$/, "")); } catch (e) { return own.indexOf(p) > -1; } };
-    const missing = starDis.filter(function (p) { return !own.some(function (o) { return covers(o, p); }); });
-    if (!missing.length) continue;
-    const hits = (g.uas || []).filter(function (u) { return known[String(u).toLowerCase()]; });
-    if (!hits.length) { unknownGroups++; continue; }
-    out.push({ uas: hits.slice(0, 6), missing: missing.slice(0, 20), missing_count: missing.length,
-      declares_own_rules: own.length > 0 });
+    const toks = []; (g.uas || []).forEach(function (u) { const t = tokenOf(u); if (t && toks.indexOf(t) < 0) toks.push(t); });
+    const hits = []; let finding = null; let unknownHit = false;
+    toks.forEach(function (t) {
+      const f = judged(nt.rules[t] || []); if (!f) return;
+      if (!nt.known[t]) { unknownHit = true; return; }
+      if (seen[t]) return;
+      seen[t] = true; hits.push(t); if (!finding) finding = f;
+    });
+    if (hits.length) out.push(Object.assign({ uas: hits }, finding));
+    else if (unknownHit && !toks.some(function (t) { return nt.known[t]; })) unknownGroups++;
   }
   out.unrecognised_groups = unknownGroups;
   return out;
 }
 
+// Direction 1, the named group refuses LESS than `*`: a `*` Disallow is missing for a crawler when the
+// crawler's own rules admit a path that `*` refuses. An Allow for exactly the `*` Disallow path is a
+// stated exception, not an omission. `Allow: /` excuses nothing: it is how an allowlist group forgets
+// the `*` rules.
+export function shadowedGroups(groups) {
+  const star = starGroup(groups);
+  if (!star) return [];
+  const sr = star.rules || [];
+  const starDis = []; const refused = {};
+  sr.forEach(function (r) {
+    if (r.allow || r.path === "" || Object.prototype.hasOwnProperty.call(refused, r.path)) return;
+    starDis.push(r.path);
+    // the paths inside this rule that `*` refuses; the same for every crawler
+    refused[r.path] = samplePaths(r.path).filter(function (s) { return !decide(sr, s).allowed; });
+  });
+  if (!starDis.length) return [];
+  return compareGroups(groups, function (rules) {
+    const own = rules.filter(function (r) { return !r.allow && r.path !== ""; });
+    const exact = rules.filter(function (r) { return r.allow && r.path !== "" && r.path !== "/" && r.path !== "/*"; }).map(function (r) { return r.path; });
+    const missing = starDis.filter(function (p) {
+      if (exact.indexOf(p) > -1) return false;
+      return refused[p].some(function (s) { return decide(rules, s).allowed; });
+    });
+    if (!missing.length) return null;
+    return { missing: missing.slice(0, 20), missing_count: missing.length, declares_own_rules: own.length > 0 };
+  });
+}
+
+// Direction 2, the named group refuses MORE than `*`: when `*` opens a path inside a closed folder with
+// an Allow (an exception) and the crawler's own rules close the folder without repeating that Allow, the
+// crawler is refused a path every other crawler may fetch. Copying the `*` Disallow lines into a named
+// group without its Allow lines does exactly this. A crawler whose own rules refuse the whole site (the
+// root is closed) is a deliberate block and is not reported.
+export function driftedGroups(groups) {
+  const star = starGroup(groups);
+  if (!star) return [];
+  const sr = star.rules || [];
+  const exceptions = [];
+  sr.forEach(function (r) {
+    if (!r.allow || r.path === "" || r.path === "/" || r.path === "/*") return;
+    if (exceptions.some(function (e) { return e.path === r.path; })) return;
+    const without = sr.filter(function (x) { return !(x.allow && x.path === r.path); });
+    // only an exception if, without this Allow, `*` would refuse the path
+    const opened = samplePaths(r.path).filter(function (s) { return decide(sr, s).allowed && !decide(without, s).allowed; });
+    if (opened.length) exceptions.push({ path: r.path, samples: opened });
+  });
+  if (!exceptions.length) return [];
+  return compareGroups(groups, function (rules) {
+    if (!decide(rules, "/").allowed) return null;
+    const blocked = [];
+    exceptions.forEach(function (e) {
+      for (const s of e.samples) {
+        const d = decide(rules, s);
+        if (!d.allowed) { blocked.push({ path: e.path, closed_by: d.rule }); break; }
+      }
+    });
+    if (!blocked.length) return null;
+    return { blocked: blocked.slice(0, 20), blocked_count: blocked.length,
+      add: blocked.slice(0, 20).map(function (b) { return "Allow: " + b.path; }) };
+  });
+}
+
 // Google: "AdsBot ignores the global robots.txt user agent (*)". A wildcard rule does not reach these crawlers; only a
-// group that names them does. Ported from production (0.6.3), where the same list decides the same thing.
+// group that names them does.
 // Google's special-case crawlers page (dated 2026-09-17, read 2026-11-13) says the same of APIs-Google and
 // Mediapartners-Google: "The global user agent (*) is ignored."
 export const OWN_TOKEN_ONLY = ["AdsBot-Google", "AdsBot-Google-Mobile", "AdsBot-Google-Mobile-Apps", "Mediapartners-Google", "APIs-Google"];
@@ -221,7 +311,14 @@ export function crawlerPolicy(txt, unreadable, path) {
   const shadowed = shadowedGroups(groups);
   const shUas = [];
   shadowed.forEach(function (s2) { s2.uas.forEach(function (u) { if (shUas.indexOf(u) < 0) shUas.push(u); }); });
-  return { measured: true, groups: groups.length, path: path || "/", agents: agents.map(function (x) {
-    return Object.assign({}, x, { rules_shadowed: !!x.named && shUas.indexOf(String(x.ua).toLowerCase()) > -1 });
-  }), shadowed: shadowed, shadowed_groups: shadowed.length };
+  const drift = driftedGroups(groups);
+  const drUas = [];
+  drift.forEach(function (d) { d.uas.forEach(function (u) { if (drUas.indexOf(u) < 0) drUas.push(u); }); });
+  const out = agents.map(function (x) {
+    const lu = String(x.ua).toLowerCase();
+    return Object.assign({}, x, { rules_shadowed: !!x.named && shUas.indexOf(lu) > -1, rules_drifted: !!x.named && drUas.indexOf(lu) > -1 });
+  });
+  return { measured: true, groups: groups.length, path: path || "/", agents: out,
+    shadowed: shadowed, shadowed_groups: shadowed.length, shadowed_agents: out.filter(function (x) { return x.rules_shadowed; }).length,
+    drift: drift, drift_groups: drift.length, drift_agents: out.filter(function (x) { return x.rules_drifted; }).length };
 }

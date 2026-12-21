@@ -3,7 +3,7 @@
 Before your agent reads, cites, connects to or transacts with a domain, ask CrawlCheck. No dependencies; Python 3.8+.
 
 ```
-pip install https://crawlcheck.io/sdk/crawlcheck-1.0.1-py3-none-any.whl
+pip install crawlcheck
 ```
 
 ```python
@@ -180,7 +180,7 @@ from crawlcheck import CrawlCheck, new_log_store
 store = json.load(open("cc-log.json")) if os.path.exists("cc-log.json") else new_log_store()
 client = CrawlCheck(log_store=store)
 client.resolve("example.com")
-r = client.log_check()          # current head, GitHub's witness co-signature (RS256, checked here), the chain down to your heads
+r = client.log_check()          # current head, the witness job's co-signature (checked here), the chain down to your heads
 print(r["summary"])
 json.dump(client.log, open("cc-log.json", "w"))
 ```

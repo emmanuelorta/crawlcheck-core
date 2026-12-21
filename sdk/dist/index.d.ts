@@ -786,6 +786,8 @@ export interface LogCheckResult {
         at: string | null;
         run_id: string | null;
         token: boolean | null;
+        cosig?: boolean | null;
+        ok?: boolean | null;
         why: string;
         observed: string;
         warning?: string;
@@ -831,11 +833,33 @@ export declare const logPrune: (store: LogStore, opts: LogKeyOptions) => Promise
     forks_dropped: number;
     heads_dropped: number;
 }>;
-/** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** Verify the witness job's earlier identity token (RS256 JWT) whose audience is crawlcheck-sth:<head sha256>. */
+/** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
+export declare const observerIdentity: (checks: unknown) => boolean | null;
+/** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
+export declare const WITNESS_TOKEN_ISSUER: string;
 export declare const verifyWitnessToken: (token: string, sthSha256: string, jwks: unknown) => Promise<{
     ok: boolean | null;
     why: string;
     claims?: JsonObject;
+}>;
+/** 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). */
+export declare const WITNESS_KEY: {
+    readonly key_id: string;
+    readonly public_key: string;
+};
+/** 1.19.0: the exact message the witness job signs for a head. */
+export declare const witnessMessage: (batch: number, sthSha256: string, time: number) => string;
+/** 1.19.0: verify a witness record's own-key co-signature (record.cosig) for a head; null when absent or no key is pinned. */
+export declare const verifyWitnessCosig: (cosig: unknown, batch: number, sthSha256: string, opts?: {
+    key?: {
+        key_id: string;
+        public_key: string;
+    };
+    published?: unknown;
+}) => Promise<{
+    ok: boolean | null;
+    why: string;
 }>;
 export declare const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 export type StapleDecisions = {
@@ -908,6 +932,8 @@ export declare const revokedFor: (store: RevocationStore, domain: string, action
 export interface McpPreflightOptions extends PreflightOptions, BaselineOptions {
     /** Proceed on warn too (default false). */
     allowWarn?: boolean;
+    /** withPreflight only: milliseconds to wait before reading a failed tools/list once more, before the result is classified (1.16.5). Default 1000. */
+    listRetryMs?: number;
     /** Called on require_confirmation (and, with confirmDestructive, before a destructive tool call); the connect or call proceeds only if it resolves true. */
     confirm?: (receipt: DecisionReceipt & {
         tool?: string;
@@ -988,12 +1014,18 @@ export interface ClientOptions {
     base?: string;
     /** A fetch implementation (default: globalThis.fetch). */
     fetch?: typeof fetch;
+    /** Milliseconds to wait for any CrawlCheck request before it fails with a TimeoutError (guard() reports failure_class "check_timeout"). Default 30000; 0 turns it off. */
+    timeoutMs?: number;
     /** Extra headers for every request. */
     headers?: Record<string, string>;
     /** Transparency-log store (newLogStore()). Every Resolve answer's signed tree head is checked against it; keep it across runs to catch a split view. Default: a fresh in-memory store. */
     logStore?: LogStore;
     /** Revocation store (newRevocationStore()). syncRevocations() fills it; guard() refuses a listed domain for a listed action without a network call. Default: a fresh, empty store. */
     revocationStore?: RevocationStore;
+    /** The agent name sent with every preflight and guard() that does not pass its own (agent=). Default: the CRAWLCHECK_AGENT
+     *  environment variable, else the running app's package name (npm_package_name), else "unnamed-sdk-client" with one console
+     *  warning. Name your agent truthfully: an unnamed call cannot be counted or trusted. */
+    agent?: string;
     /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
     privateLookups?: boolean;
 }
@@ -1012,8 +1044,12 @@ export interface ConformanceResult {
     diffs: string[];
     must_reject: string | null;
 }
+/** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
+export declare const SDK_VERSION = "1.19.1";
 export declare class CrawlCheck {
     readonly base: string;
+    /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
+    readonly agent: string;
     private readonly key?;
     private readonly f;
     private readonly extra;
@@ -1049,7 +1085,7 @@ export declare class CrawlCheck {
     }>;
     /** Up to 100 domains in one call; each answer is a full signed ResolveV1 document. */
     resolveBatch(domains: string[]): Promise<any>;
-    /** Split-view check: the current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
+    /** Split-view check: the current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
     logCheck(opts?: {
         report?: boolean;
         maxWalk?: number;

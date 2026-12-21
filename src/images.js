@@ -1,6 +1,6 @@
 // crawlcheck-core / images.js
-// What an engine can learn from the pictures, read from the delivered HTML and
-// extracted verbatim from the production scanner. ESM, no dependencies.
+// What an engine can learn from the pictures, read from the delivered HTML.
+// ESM, no dependencies.
 //
 // imageSignals(html) counts; imageRows(record) turns the counts into the row
 // contract in rows.js. Five rows are scored - missing alt, declared dimensions,
@@ -25,13 +25,8 @@ export function imageSignals(html) {
   var body = h.replace(/<script(?![^>]*ld\+json)[\s\S]*?<\/script>/gi, "").replace(/<noscript[\s\S]*?<\/noscript>/gi, "");
   var imgs = body.match(/<img\b[^>]*>/gi) || [];
   out.total = imgs.length;
-  // The value pattern excluded whitespace, so ANY quoted attribute holding a
-  // space read back as an empty string: alt="a cedar fence" was indistinguishable
-  // from alt="". Measured across six live homepages, that reported 15 of 15, 9 of
-  // 9 and 10 of 11 images as decorative when almost all carried real alt text.
-  // no_alt was never affected - a match still occurred - so no score ever moved,
-  // but the published count was wrong. Quoted values now run to their closing
-  // quote; unquoted values still stop at whitespace.
+  // Quoted values run to their closing quote, so alt="a cedar fence" is not
+  // read as alt=""; unquoted values stop at whitespace.
   var attr = function (t, a) { var m = t.match(new RegExp("\\s" + a + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))", "i")); return m ? (m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3])) : null; };
   var noAlt = 0, emptyAlt = 0, noDims = 0, lazy = 0, modern = 0, svg = 0, dataUri = 0;
   var bi = body.search(/<body/i); var head = body.slice(bi < 0 ? 0 : bi, (bi < 0 ? 0 : bi) + Math.max(6000, Math.round((body.length - (bi < 0 ? 0 : bi)) * 0.25)));

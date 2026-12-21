@@ -111,7 +111,7 @@ export function mcpPreflight(cc, opts = {}) {
     const checkConnect = async function (host) {
         const g = await cc.guard(host, "connect", { template, policy: opts.policy, agent: opts.agent, confirm: opts.confirm, allowWarn: !!opts.allowWarn, onlineKeys: opts.onlineKeys, mcp: mcpScope() });
         if (!g.proceed && CO) {
-            const rec = await keep(await continuityFailure(continuityClassOf(g), coOpts({ detail: (g.why || []).join("; ").slice(0, 300) })));
+            const rec = await keep(await continuityFailure(continuityClassOf(g), coOpts({ detail: (g.why || []).join("; ").slice(0, 300) + receiptNote(g.receipt) })));
             if (rec.outcome === "proceed")
                 return g; // observe mode: recorded, not enforced
             if (rec.outcome === "pause" && opts.confirm) {
@@ -172,7 +172,7 @@ export function mcpPreflight(cc, opts = {}) {
         async afterConnect(tools, meta) {
             await baseOk();
             if (CO && opts.lock) { // 1.11.0: classify, apply the operator's policy, keep the record
-                const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust })));
+                const rec = await keep(await continuityCheck(baseLock, tools, coOpts({ complete: !(meta && meta.nextCursor), baselineTrust: state.baseline && state.baseline.trust, listError: (meta && meta.listError) || null })));
                 state.lockCheck = rec;
                 state.approved = null;
                 state.pausedTools = new Set(rec.paused_tools);
@@ -246,6 +246,25 @@ export function mcpPreflight(cc, opts = {}) {
         }
     };
 }
+/** 1.16.6: why a refused decision was refused, from the receipt itself: its reason codes and, for a scoped connect, the
+ * tool-list digest CrawlCheck read against the one the caller approved. Kept in the continuity record so a block can be traced. */
+function receiptNote(r) {
+    if (!r || typeof r !== "object")
+        return "";
+    const parts = [];
+    if (Array.isArray(r.reason_codes) && r.reason_codes.length)
+        parts.push("reasons: " + r.reason_codes.slice(0, 8).join(", "));
+    const a = r.assessed;
+    if (a && typeof a === "object") {
+        if (a.tools_sha256)
+            parts.push("CrawlCheck read " + (a.tools ?? "?") + " tools, tools_sha256 " + String(a.tools_sha256).slice(0, 16) + (a.expected_tools_sha256 ? " (approved " + String(a.expected_tools_sha256).slice(0, 16) + ")" : "") + (a.observed_at ? " at " + a.observed_at : ""));
+        else if (a.outcome)
+            parts.push("CrawlCheck could not read the tool list (" + a.outcome + ")");
+    }
+    if (r.decided_at)
+        parts.push("decided " + r.decided_at);
+    return parts.length ? " [" + parts.join("; ").slice(0, 400) + "]" : "";
+}
 /**
  * Wrap an MCP client in place: client.connect and client.callTool run the hooks first. Returns the same client, with
  * client.preflight (the hooks and their state). Works on @modelcontextprotocol/sdk's Client and on anything with the same
@@ -260,32 +279,49 @@ export function withPreflight(client, cc, opts = {}) {
         const r = await connect(transport, ...rest);
         if (opts.lock || opts.confirmDestructive || (opts.toolReceipts || "write") !== "none") {
             let list = [];
-            let meta = null, bad = false;
-            try { // 1.14.0: every page (nextCursor followed); a list whose pages could not all be read is marked incomplete
-                if (typeof client.listTools === "function") {
-                    let cursor = null;
-                    const seen = new Set();
-                    for (;;) {
-                        const t = await client.listTools(cursor ? { cursor } : undefined);
-                        if (!t)
-                            break;
-                        if (!Array.isArray(t.tools)) {
-                            bad = true;
-                            break;
+            let meta = null, bad = false, listError = null;
+            const readList = async function () {
+                list = [];
+                meta = null;
+                bad = false;
+                listError = null;
+                try {
+                    if (typeof client.listTools === "function") {
+                        let cursor = null;
+                        const seen = new Set();
+                        for (;;) {
+                            const t = await client.listTools(cursor ? { cursor } : undefined);
+                            if (!t)
+                                break;
+                            if (!Array.isArray(t.tools)) {
+                                bad = true;
+                                break;
+                            }
+                            list = list.concat(t.tools);
+                            const next = t.nextCursor || null;
+                            meta = { nextCursor: next };
+                            if (!next || seen.has(next) || seen.size >= MAX_TOOL_PAGES - 1)
+                                break;
+                            seen.add(next);
+                            cursor = next;
                         }
-                        list = list.concat(t.tools);
-                        const next = t.nextCursor || null;
-                        meta = { nextCursor: next };
-                        if (!next || seen.has(next) || seen.size >= MAX_TOOL_PAGES - 1)
-                            break;
-                        seen.add(next);
-                        cursor = next;
                     }
                 }
-            }
-            catch (e) {
-                list = [];
-                bad = true;
+                catch (e) {
+                    list = [];
+                    bad = true;
+                    listError = String((e && e.message) || e || "tools/list failed").slice(0, 300);
+                } // 1.16.3: a tools/list that throws is the server not answering, not a list that could not be parsed
+            };
+            await readList();
+            if (bad) { // 1.16.5: one retry before classifying; a server mid-deploy often answers the second read with a full (possibly changed) list
+                const first = listError || "the tool list could not be parsed";
+                await new Promise(function (r) { setTimeout(r, opts.listRetryMs ?? 1000); });
+                await readList();
+                if (bad)
+                    listError = listError ? listError + " (also on the first read: " + first.slice(0, 120) + ")" : null;
+                else
+                    meta = Object.assign({}, meta || {}, { retried: "first tools/list read failed: " + first.slice(0, 200) });
             }
             if (!Array.isArray(list)) {
                 list = [];
@@ -295,7 +331,7 @@ export function withPreflight(client, cc, opts = {}) {
                 tools[t.name] = t; });
             if (opts.lock || opts.confirmDestructive)
                 try {
-                    await pf.afterConnect(bad && opts.continuity ? null : list, meta);
+                    await pf.afterConnect(bad && opts.continuity ? null : list, listError ? Object.assign({}, meta || {}, { listError }) : meta);
                 }
                 catch (e) {
                     try {

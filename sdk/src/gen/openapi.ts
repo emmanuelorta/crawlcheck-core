@@ -18675,6 +18675,7 @@ export interface operations {
                                 checks?: ({
                                     signature?: boolean | null;
                                     github_identity?: boolean | null;
+                                    observer_identity?: boolean | null;
                                     clock_ok?: boolean | null;
                                     profile_matches?: boolean | null;
                                     bodies_verified?: number | null;
@@ -18704,6 +18705,7 @@ export interface operations {
                                 checks?: ({
                                     signature?: boolean | null;
                                     github_identity?: boolean | null;
+                                    observer_identity?: boolean | null;
                                     clock_ok?: boolean | null;
                                     profile_matches?: boolean | null;
                                     bodies_verified?: number | null;

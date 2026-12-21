@@ -1,27 +1,16 @@
 // crawlcheck-core / surfaces.js
-// The agent-surface probes from CrawlCheck (crawlcheck.io), extracted verbatim
-// from the production scanner. ESM, no dependencies. These are the only fetching
-// functions in the package; they use the global fetch (Node 20+, Workers, Deno).
+// The agent-surface probes from CrawlCheck (crawlcheck.io). ESM, no dependencies.
+// These are the only fetching functions in the package; they use the global fetch
+// (Node 20+ and any runtime with fetch).
 //
-// THE ACCEPT TRAP, which is why this module exists.
-// A scanner's Accept header is part of its identity, and getting it wrong makes
-// the whole grade a measurement of the wrong document. This fetcher sent
-// `Accept: */*` until 2026-09-01. vercel.com answered that with 3,025 bytes of
-// text/markdown, while every named-crawler row (which sends text/html) received
-// the 521 KB page. The scan then scored mobile 0 — there is no viewport meta in
-// a markdown file — entity-map parity 0, and graded the site F: a grade about a
-// document no crawler is ever handed. Googlebot, GPTBot and ClaudeBot all send a
-// browser-shaped Accept, so CRAWLER_ACCEPT does too.
+// An Accept header is part of a fetcher's identity: a site that answers `*/*`
+// with markdown would otherwise be judged on a document no crawler is handed.
+// Real crawlers send a browser-shaped Accept, so CRAWLER_ACCEPT does too, and
+// markdown negotiation is measured on purpose, once, in agentSurfaces, with its
+// own `Accept: text/markdown` request.
 //
-// Markdown negotiation is therefore measured ON PURPOSE, ONCE, in agentSurfaces,
-// with its own request that turns on `Accept: text/markdown` — never as a side
-// effect of how the page was fetched. Anything else conflates "this site offers
-// markdown to agents" with "our scanner asked for the wrong thing".
-//
-// The four .well-known probes are fired together, not in series: three of them
-// are 404s on most sites and ship the full 404 HTML, so serial cost 3.2s of a
-// 22s scan while measuring nothing that depends on order. A 200 that hands back
-// HTML is a SOFT 404 and counts as absent — the check every naive scanner fails.
+// The .well-known probes are fired together, not in series. A 200 that hands
+// back HTML is a SOFT 404 and counts as absent.
 
 export const BOT_URL = "https://crawlcheck.io/bot";
 export const UA = `Mozilla/5.0 (compatible; CrawlCheck/1.0; +${BOT_URL})`;
@@ -34,17 +23,11 @@ export function abortable(ms) {
   return c.signal;
 }
 
-// ACCEPT IS PART OF THE IDENTITY. This fetcher sent Accept: */* until
-// 2026-09-01, and vercel.com answered it with 3,025 bytes of text/markdown
-// while every named crawler row (which sends text/html) received the 521 KB
-// page. The scan then scored mobile 0 (no viewport in a markdown file),
-// entity-map parity 0 and graded the site F - a grade about a document no
-// crawler is ever handed. Googlebot, GPTBot and ClaudeBot all send a
-// browser-shaped Accept; so does this fetcher now. Markdown negotiation is
+// A browser-shaped Accept, as real crawlers send. Markdown negotiation is
 // measured on purpose, once, in agentSurfaces, with Accept: text/markdown.
 export const CRAWLER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
-// ── safe transport (2026-11-22, outside audit F5/F6) ───────────────────────
+// ── safe transport ─────────────────────────────────────────────────────────
 // These probes are fed URLs built from a domain someone else typed, so the transport is a security boundary:
 //  - only http(s); never a loopback, private, link-local, CGNAT, multicast or reserved address, a bare "localhost",
 //    or a .local / .internal / .localhost name - checked on the URL and on EVERY redirect hop (redirects are followed
@@ -86,35 +69,26 @@ async function resolvesPublic(host) {
     return addrs.every((a) => (a.family === 6 ? !v6Private(a.address) : !v4Private(a.address)));
   } catch (e) { return true; }   // unresolvable: fetch fails on its own
 }
-// Forward only representation headers when following a redirect to a different origin.
-// In particular, never forward caller credentials, cookies or custom account headers.
+// Forward only representation headers when a redirect leaves the starting origin: never the caller's credentials, cookies or
+// custom account headers, and never a request body. Once a chain has left, coming back does not restore them.
 const CROSS_ORIGIN_HEADERS = new Set(["accept", "accept-language", "user-agent"]);
-function redirectHeaders(headers, sameOrigin) {
-  if (sameOrigin || !headers) return headers;
-  const safe = new Headers();
-  for (const [key, value] of new Headers(headers)) {
-    if (CROSS_ORIGIN_HEADERS.has(key.toLowerCase())) safe.set(key, value);
-  }
-  return safe;
+function crossOriginInit(init) {
+  const safe = {};
+  for (const [k, v] of new Headers((init && init.headers) || {})) if (CROSS_ORIGIN_HEADERS.has(k.toLowerCase())) safe[k] = v;
+  const out = Object.assign({}, init, { method: init && String(init.method).toUpperCase() === "HEAD" ? "HEAD" : "GET", headers: safe });
+  delete out.body; delete out.duplex;
+  return out;
 }
 export async function safeFetch(url, init, opts) {
   const o = opts || {}, max = o.maxRedirects == null ? MAX_REDIRECTS : o.maxRedirects;
-  let u = String(url), originalOrigin = null, leftOrigin = false;
+  let u = String(url), start = null, left = false;
   for (let hop = 0; hop <= max; hop++) {
     const p = new URL(u);
     if (p.protocol !== "https:" && p.protocol !== "http:") throw new Error("blocked: scheme " + p.protocol);
     if (!o.trustedNetwork && (!isPublicHost(p.hostname) || !(await resolvesPublic(p.hostname)))) throw new Error("blocked: non-public address " + p.hostname);
-    if (originalOrigin === null) originalOrigin = p.origin;
-    if (originalOrigin !== p.origin) leftOrigin = true;
-    const crossOrigin = leftOrigin;
-    const options = Object.assign({}, init, { redirect: "manual" });
-    if (crossOrigin) {
-      options.headers = redirectHeaders(init && init.headers, false);
-      // Never forward request bodies or non-GET methods across origins.
-      options.method = "GET";
-      delete options.body;
-    }
-    const res = await fetch(u, options);
+    if (start === null) start = p.origin; else if (p.origin !== start) left = true;
+    // Optional injected fetch makes this same guarded transport testable by the GitHub observer.
+    const res = await (o.fetch || fetch)(u, Object.assign({}, left ? crossOriginInit(init) : init, { redirect: "manual" }));
     const loc = res.headers && res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && loc) {
       try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (e) { }
@@ -185,7 +159,7 @@ export const looksHtml = (body, ctype) => {
 
 // ── agent surfaces ────────────────────────────────────────────────────────
 // Five extra requests, capped and non-fatal. Deliberately NOT a probe per
-// standard: DNS-AID needs a DNSSEC-signed SVCB lookup a Worker cannot make,
+// standard: DNS-AID needs a DNSSEC-signed SVCB lookup a fetch-only runtime cannot make,
 // and the OAuth/commerce documents are only meaningful once something on the
 // site indicates there is an API or a checkout to protect. Guessing at those
 // costs requests and buys nothing.
@@ -200,9 +174,7 @@ export const SURFACE_PATHS = [
 ];
 export async function agentSurfaces(base, root) {
   const out = { checked_at: new Date().toISOString(), found: {}, evidence: {} };
-  // Four probes fired together, not one after another. Three of the four are
-  // 404s on most sites and ship the full 404 HTML, so serial cost 3.2s of a
-  // 22s scan while measuring nothing that depends on order.
+  // Probes fired together, not one after another: nothing here depends on order.
   await Promise.all(SURFACE_PATHS.map(function (pair) {
     return grab(base + pair[1]).then(function (g) {
       out.found[pair[0]] = g.status === 200 && !looksHtml(g.body, (g.headers || {})["content-type"] || "");
@@ -228,18 +200,12 @@ export async function agentSurfaces(base, root) {
 }
 
 // agents.md — the INSTRUCTION file for agents, as distinct from llms.txt which
-// is the content map. Found the convention empirically: gymshark's robots.txt
-// names it in a comment ("# Agent instructions: .../agents.md"), and every
-// Shopify store ships one from the same ~4.3KB template. Vercel ships 1.5MB.
-// Reported, NOT scored on its own: adoption is early and absence is not a
-// defect. What IS scored is its CONTENT - it goes through the same
-// instruction-pattern scan as hidden text, because it is the one file on a
-// site written to be obeyed by a machine.
+// is the content map. Reported as information: adoption is early and absence
+// is not a defect.
 // SKILL.md — the agent-skill document. Shopify points every merchant's agents.md
 // at shop.app/SKILL.md rather than each store serving its own, so PRESENCE here
-// means the operator authored one. Unscored: adoption is early and absence is
-// not a defect. A 200 that hands back HTML is a soft 404 (vercel.com serves
-// 1.5 MB of SPA shell at this path) — same rule as agentsMd.
+// means the operator authored one. Informational: adoption is early and absence
+// is not a defect. A 200 that hands back HTML is a soft 404, same rule as agentsMd.
 export async function skillMd(host) {
   const out = { url: "https://" + host + "/SKILL.md", status: null, bytes: 0, markdown: false, frontmatter: false, name: "", present: false };
   try {
@@ -295,7 +261,6 @@ export function agentSurfaceRows(r) {
   rows.push({ k: "agents.md", ok: null, cur: state("agents_md"),
     opt: "An authored file at /agents.md: what the business does, the area it serves, what an agent must collect before acting, and what it must not promise",
     why: "The one surface here that pays off for an ordinary business today. Almost every agents.md on the web is a platform default its owner never wrote" });
-  // SKILL.md was fetched on every scan since 2026-08-23 and rendered nowhere.
   const __sk = r.skillmd;
   rows.push({ k: "SKILL.md", ok: null,
     cur: !__sk ? "not checked" : __sk.present ? "present" + (__sk.name ? " (name: " + __sk.name + ")" : "") + (__sk.frontmatter ? "" : ", no frontmatter")

@@ -1,6 +1,5 @@
 // crawlcheck-core / rows.js
-// The two row helpers every CrawlCheck report section is built out of, extracted
-// verbatim from the production scanner. ESM, no dependencies.
+// The two row helpers for the three-state row. ESM, no dependencies.
 //
 // A row is { k, cur, opt, ok, why }: the check, what this site currently does,
 // what it should do, the verdict, and why it matters. `ok === null` is the third

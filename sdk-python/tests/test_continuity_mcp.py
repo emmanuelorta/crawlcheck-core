@@ -5,7 +5,7 @@ import os
 import unittest
 
 from tests.test_mcp import Session, cc, run
-from crawlcheck.mcp import McpPreflightRefused, with_preflight
+from crawlcheck.mcp import McpPreflightRefused, with_preflight, _receipt_note
 
 G = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "continuity.json"), encoding="utf-8"))
 URL = "https://mcp.example.com/mcp"
@@ -32,6 +32,24 @@ class Cycling(Session):
 
 class Broken(Session):
     async def list_tools(self): raise RuntimeError("socket hang up")
+
+
+class FlakyOnce(Session):
+    n = 0
+    async def list_tools(self):
+        self.n += 1
+        if self.n == 1: raise RuntimeError("HTTP 502 origin_bad_gateway")
+        return {"tools": self.tools}
+
+
+class BrokenTwice(Session):
+    n = 0
+    async def list_tools(self):
+        self.n += 1; raise RuntimeError("HTTP 502 try %d" % self.n)
+
+
+class NotAList(Session):
+    async def list_tools(self): return {"tools": "nope"}
 
 
 class C(unittest.TestCase):
@@ -81,10 +99,39 @@ class C(unittest.TestCase):
         with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
         self.assertIn("could not be read in full", e.exception.why)
 
+    def test_list_tools_raising_is_server_unavailable(self):   # 1.17.1
+        recs = []
+        w = with_preflight(Broken(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce", "on_record": recs.append})
+        with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
+        self.assertIn("could not be reached", e.exception.why)
+        self.assertEqual(recs[0]["events"][0]["class"], "server_unavailable")
+        self.assertIn("socket hang up", recs[0]["events"][0]["detail"])
+
+    def test_one_failed_read_is_retried_and_the_second_decides(self):   # 1.17.2
+        recs = []; s = FlakyOnce(changed())
+        w = with_preflight(s, cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", list_retry_s=0, continuity={"mode": "enforce", "on_record": recs.append})
+        run(w.initialize())
+        self.assertEqual(s.n, 2); self.assertEqual(recs[0]["events"][0]["class"], "description_changed"); self.assertEqual(recs[0]["paused_tools"], ["search"])
+
+    def test_two_failed_reads_stay_server_unavailable_with_both_errors(self):   # 1.17.2
+        recs = []; s = BrokenTwice(G["tools_v1"])
+        w = with_preflight(s, cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", list_retry_s=0, continuity={"mode": "enforce", "on_record": recs.append})
+        with self.assertRaises(McpPreflightRefused): run(w.initialize())
+        self.assertEqual(s.n, 2); ev = recs[0]["events"][0]
+        self.assertEqual(ev["class"], "server_unavailable"); self.assertRegex(ev["detail"], r"try 2.*first read: HTTP 502 try 1")
+
+    def test_receipt_note_names_reasons_and_the_digest_read(self):   # 1.17.3
+        r = {"decision": "block", "decided_at": "2026-12-08T08:37:17Z", "reason_codes": ["mcp.tools_changed"], "assessed": {"tools": 25, "tools_sha256": "41a29457" + "0" * 56, "expected_tools_sha256": "ba558d27" + "0" * 56, "matches": False, "observed_at": "2026-12-08T08:37:16Z"}}
+        self.assertEqual(_receipt_note(r), " [reasons: mcp.tools_changed; CrawlCheck read 25 tools, tools_sha256 41a2945700000000 (approved ba558d2700000000) at 2026-12-08T08:37:16Z; decided 2026-12-08T08:37:17Z]")
+        self.assertEqual(_receipt_note({"assessed": {"outcome": "http_error"}}), " [CrawlCheck could not read the tool list (http_error)]")
+        self.assertEqual(_receipt_note(None), "")
+
     def test_unreadable_list(self):
-        w = with_preflight(Broken(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce"})
+        recs = []
+        w = with_preflight(NotAList(G["tools_v1"]), cc({"mcp.example.com": "allow"}), server_url=URL, lock=G["lock"], tool_receipts="none", continuity={"mode": "enforce", "on_record": recs.append})
         with self.assertRaises(McpPreflightRefused) as e: run(w.initialize())
         self.assertIn("could not be parsed", e.exception.why)
+        self.assertEqual(recs[0]["events"][0]["class"], "response_malformed")
 
 
 if __name__ == "__main__":

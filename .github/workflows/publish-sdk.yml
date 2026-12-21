@@ -4,7 +4,7 @@ name: publish-sdk
 #           workflow "publish-sdk.yml", environment (blank).
 #   npm   - Trusted Publishing (OIDC): @crawlcheck/sdk lists emmanuelorta/crawlcheck-core publish-sdk.yml as its
 #           trusted publisher. Publishing from a public repo lets npm attach PROVENANCE (sigstore attestation), which
-#           it refuses for a private repo (E422) - the reason this moved here from emmanuelorta/crawlcheck on 2026-10-29.
+#           it refuses for a private repo (E422).
 on:
   workflow_dispatch:
     inputs:
@@ -28,8 +28,8 @@ jobs:
         working-directory: sdk-python
         run: |
           python build_wheel.py
-          python -m pip install --quiet build
-          python -m build --sdist --outdir dist .
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r ../.github/pypi-release-requirements.txt
+          python -m build --no-isolation --sdist --outdir dist .
           ls -la dist
       - name: Tests against production
         working-directory: sdk-python
@@ -43,7 +43,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { check-latest: true, node-version: "22", registry-url: "https://registry.npmjs.org" }
-      - run: npm install -g npm@12.2.0
+      - name: Set up verified npm
+        run: >-
+          bash .github/scripts/setup-release-npm.sh
+          12.2.0
+          66c2632a94e796649738b2d7894d710c2cc2e1696893823066687f6b0d8a52e5f2b54eeaeaa32ffdc513ecca1e49ff794a5c2ec3f9515d879f1b3182b291cf35
+      - name: dist matches the source (pinned TypeScript 7.0.2)
+        working-directory: sdk
+        run: npm run check:dist
       - name: Tests
         working-directory: sdk
         run: npm test

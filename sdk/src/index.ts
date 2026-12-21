@@ -331,7 +331,7 @@ export interface LogHead { kind: "crawlcheck-log-sth"; log_id: string; batch: nu
 export interface LogFork { kind: "two_heads_for_one_batch" | "chain_break" | "size_mismatch" | "inconsistent_head"; batch: number; why: string; a: LogHead; b: LogHead; detected_at: string; proof: string; /** true when both heads were checked against CrawlCheck's keys; false: either may be signed by anyone. */ issuer_checked?: boolean }
 export interface LogStore { v: 1; log_id: string; heads: Record<string, { batch: number; sha256: string; first_index: number; batch_size: number; tree_size: number; prev_sth_sha256: string | null; created_at: string | null; sth: LogHead; /** true when the head was checked against CrawlCheck's keys before it was kept. */ issuer_checked?: boolean }>; forks: LogFork[]; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null } | null }
 export interface LogObservation { state: "new" | "known" | "fork" | "invalid" | "none"; why?: string; fork?: LogFork }
-export interface LogCheckResult { consistent: boolean; forks: LogFork[]; all_forks: number; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null; token: boolean | null; why: string; observed: string; warning?: string } | null; unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; stale_unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; summary: string }
+export interface LogCheckResult { consistent: boolean; forks: LogFork[]; all_forks: number; witnessed: { batch: number; sha256: string; at: string | null; run_id: string | null; token: boolean | null; cosig?: boolean | null; ok?: boolean | null; why: string; observed: string; warning?: string } | null; unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; stale_unwitnessed: { batch: number; sha256: string; created_at: string | null }[]; summary: string }
 export const LOG_ID = L.LOG_ID as string;
 /** A new, empty transparency-log store (plain JSON: persist it between runs). */
 export const newLogStore = L.newLogStore as () => LogStore;
@@ -347,8 +347,18 @@ export const logHeads = L.logHeads as (store: LogStore, limit?: number) => LogHe
 export const logGossip = L.logGossip as (store: LogStore, sths: unknown[], opts?: LogKeyOptions) => Promise<{ forks: LogFork[]; results: (LogObservation & { batch: number; sha256: string })[] }>;
 /** Re-check a saved store against CrawlCheck's keys: forks and heads that are not signed by a published key are dropped. */
 export const logPrune = (L as any).logPrune as (store: LogStore, opts: LogKeyOptions) => Promise<{ forks_dropped: number; heads_dropped: number }>;
-/** Verify the outside witness's co-signature: a GitHub OIDC JWT (RS256) whose audience is crawlcheck-sth:<head sha256>. */
+/** Verify the witness job's earlier identity token (RS256 JWT) whose audience is crawlcheck-sth:<head sha256>. */
+/** 1.17.0: reads checks.observer_identity, or the deprecated checks.github_identity. */
+export const observerIdentity = L.observerIdentity as (checks: unknown) => boolean | null;
+/** 1.17.0: the witness token issuer (same value as before; the old constant name is not exported from the index either). */
+export const WITNESS_TOKEN_ISSUER = L.WITNESS_TOKEN_ISSUER as string;
 export const verifyWitnessToken = L.verifyWitnessToken as (token: string, sthSha256: string, jwks: unknown) => Promise<{ ok: boolean | null; why: string; claims?: JsonObject }>;
+/** 1.19.0: the witness job's own Ed25519 key, pinned (also published, signed, at /api/v1/log/witness/key). */
+export const WITNESS_KEY = L.WITNESS_KEY as { readonly key_id: string; readonly public_key: string };
+/** 1.19.0: the exact message the witness job signs for a head. */
+export const witnessMessage = L.witnessMessage as (batch: number, sthSha256: string, time: number) => string;
+/** 1.19.0: verify a witness record's own-key co-signature (record.cosig) for a head; null when absent or no key is pinned. */
+export const verifyWitnessCosig = L.verifyWitnessCosig as (cosig: unknown, batch: number, sthSha256: string, opts?: { key?: { key_id: string; public_key: string }; published?: unknown }) => Promise<{ ok: boolean | null; why: string }>;
 export const GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks";
 // ── stapled Resolve / Resolve over DNS (ccr1 records) ──
 export type StapleDecisions = { read: string | null; cite: string | null; connect: string | null; transact: string | null };
@@ -376,6 +386,8 @@ export const revokedFor = R.revokedFor as (store: RevocationStore, domain: strin
 export interface McpPreflightOptions extends PreflightOptions, BaselineOptions {
   /** Proceed on warn too (default false). */
   allowWarn?: boolean;
+  /** withPreflight only: milliseconds to wait before reading a failed tools/list once more, before the result is classified (1.16.5). Default 1000. */
+  listRetryMs?: number;
   /** Called on require_confirmation (and, with confirmDestructive, before a destructive tool call); the connect or call proceeds only if it resolves true. */
   confirm?: (receipt: DecisionReceipt & { tool?: string; annotations?: unknown }) => boolean | Promise<boolean>;
   /** An approved lockfile (mcpLock / lockFromTools): the tools the server lists after connecting must match it, and only tools in it may be called. */
@@ -415,12 +427,18 @@ export interface ClientOptions {
   base?: string;
   /** A fetch implementation (default: globalThis.fetch). */
   fetch?: typeof fetch;
+  /** Milliseconds to wait for any CrawlCheck request before it fails with a TimeoutError (guard() reports failure_class "check_timeout"). Default 30000; 0 turns it off. */
+  timeoutMs?: number;
   /** Extra headers for every request. */
   headers?: Record<string, string>;
   /** Transparency-log store (newLogStore()). Every Resolve answer's signed tree head is checked against it; keep it across runs to catch a split view. Default: a fresh in-memory store. */
   logStore?: LogStore;
   /** Revocation store (newRevocationStore()). syncRevocations() fills it; guard() refuses a listed domain for a listed action without a network call. Default: a fresh, empty store. */
   revocationStore?: RevocationStore;
+  /** The agent name sent with every preflight and guard() that does not pass its own (agent=). Default: the CRAWLCHECK_AGENT
+   *  environment variable, else the running app's package name (npm_package_name), else "unnamed-sdk-client" with one console
+   *  warning. Name your agent truthfully: an unnamed call cannot be counted or trusted. */
+  agent?: string;
   /** Private mode: resolve() and resolveFor() send only a 2-hex prefix of sha256(domain) (resolvePrivate), never the domain. A domain with no public measurement then raises a 404 CrawlCheckError instead of a just-in-time answer, which would name it. preflight() and guard() still name the domain: a receipt is bound to it. */
   privateLookups?: boolean;
 }
@@ -438,8 +456,22 @@ export class CrawlCheckError extends Error {
 
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
+/** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
+export const SDK_VERSION = "1.19.1";
+const SDK_UNNAMED = "unnamed-sdk-client";
+let sdkWarned = false;
+function sdkDefaultAgent(): string {
+  const env = (globalThis as any).process?.env ?? {};
+  const a = String(env.CRAWLCHECK_AGENT || env.npm_package_name || "").trim();
+  if (a) return a.slice(0, 60);
+  if (!sdkWarned) { sdkWarned = true; try { console.warn("[crawlcheck] No agent name set: pass new CrawlCheck({ agent: \"<your agent name>\" }) or set CRAWLCHECK_AGENT. Calls are sent as \"" + SDK_UNNAMED + "\", which cannot be counted or trusted. https://crawlcheck.io/for-agents"); } catch { } }
+  return SDK_UNNAMED;
+}
+
 export class CrawlCheck {
   readonly base: string;
+  /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */
+  readonly agent: string;
   private readonly key?: string;
   private readonly f: typeof fetch;
   private readonly extra: Record<string, string>;
@@ -451,10 +483,18 @@ export class CrawlCheck {
   readonly privateLookups: boolean;
   constructor(opts: ClientOptions = {}) {
     this.base = (opts.base ?? "https://crawlcheck.io").replace(/\/+$/, "");
+    this.agent = (opts.agent && String(opts.agent).trim()) || sdkDefaultAgent();
     this.key = opts.key; this.extra = opts.headers ?? {}; this.log = opts.logStore ?? newLogStore(); this.revocations = opts.revocationStore ?? newRevocationStore(); this.privateLookups = !!opts.privateLookups;
     const f = opts.fetch ?? (globalThis as any).fetch;
     if (typeof f !== "function") throw new Error("no fetch available: pass { fetch } (Node 18+ and every browser have one)");
-    this.f = f.bind(globalThis);
+    const tm = opts.timeoutMs ?? 30000;
+    // 1.16.1: no request waits for ever. The timer covers the wait for the response; the signal also stops a body that stalls.
+    this.f = !(tm > 0) ? f.bind(globalThis) : (((u: any, i?: any) => new Promise((res, rej) => {
+      const ac = new AbortController();
+      const t = setTimeout(() => { rej(Object.assign(new Error("CrawlCheck did not answer within " + tm + " ms"), { name: "TimeoutError" })); try { ac.abort(); } catch { } }, tm);
+      if (i && i.signal) { if (i.signal.aborted) ac.abort(); else i.signal.addEventListener("abort", () => ac.abort(), { once: true }); }
+      Promise.resolve().then(() => f.call(globalThis, u, Object.assign({}, i || {}, { signal: ac.signal }))).then((v: any) => { clearTimeout(t); res(v); }, (e: any) => { clearTimeout(t); rej(e); });
+    })) as typeof fetch);
   }
 
   /** Any documented GET, typed from the OpenAPI document: client.get("/api/explain", { domain: "example.com" }). */
@@ -509,7 +549,7 @@ export class CrawlCheck {
     for (const a of (r && r.answers) || []) await this.observeAnswer(a);
     return r;
   }
-  /** Split-view check: the current head, GitHub's witness co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
+  /** Split-view check: the current head, the witness job's co-signature on the last witnessed head, and the chain from it down to every head this client holds. Reports the heads it holds to /api/v1/log/gossip unless report is false. */
   async logCheck(opts: { report?: boolean; maxWalk?: number; maxUnwitnessedMinutes?: number } = {}): Promise<LogCheckResult> {
     const kids = await this.publishedKeyIds(), ko = await this.logKeyOptions();
     return L.logCheck(this.log, (p: string) => this.req("GET", p), { publishedKids: kids, keyPolicy: ko.keyPolicy, maxWalk: opts.maxWalk, maxUnwitnessedMinutes: opts.maxUnwitnessedMinutes,
@@ -551,7 +591,7 @@ export class CrawlCheck {
   /** The policy engine: a signed decision receipt (allow | warn | require_confirmation | block | unsupported). A policy can only make the decision stricter. */
   async preflight(domain: string, action: Action = "read", opts: PreflightOptions = {}): Promise<DecisionReceipt> {
     const b: JsonObject = { domain, action };
-    if (opts.agent) b.agent = opts.agent; if (opts.template) b.template = opts.template; if (opts.policy) b.policy = opts.policy; if (opts.nonce) b.nonce = opts.nonce; if (opts.operation) b.operation = opts.operation as unknown as JsonObject;
+    b.agent = opts.agent || this.agent; if (opts.template) b.template = opts.template; if (opts.policy) b.policy = opts.policy; if (opts.nonce) b.nonce = opts.nonce; if (opts.operation) b.operation = opts.operation as unknown as JsonObject;
     if (opts.mcp && opts.mcp.url) b.mcp = (opts.mcp.tools_sha256 ? { url: opts.mcp.url, tools_sha256: opts.mcp.tools_sha256 } : { url: opts.mcp.url }) as unknown as JsonObject;
     return this.post("/api/v1/preflight", b) as unknown as Promise<DecisionReceipt>;
   }
@@ -777,6 +817,8 @@ export class CrawlCheck {
     const u = new URL(path, this.base + "/");
     if (query) for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, Array.isArray(v) ? v.join(",") : String(v));
     const h: Record<string, string> = Object.assign({ accept: "application/json" }, this.extra);
+    // 1.17.1: the SDK names itself. In a browser User-Agent cannot be set, so it goes in X-CrawlCheck-Client (allowed by the API's CORS).
+    if (!Object.keys(h).some((k) => k.toLowerCase() === "user-agent")) { if (typeof (globalThis as any).window === "undefined" && typeof (globalThis as any).document === "undefined") h["user-agent"] = "crawlcheck-sdk-js/" + SDK_VERSION; else h["x-crawlcheck-client"] = "crawlcheck-sdk-js/" + SDK_VERSION; }
     if (this.key) h["x-crawlcheck-key"] = this.key;
     if (body !== undefined) h["content-type"] = "application/json";
     const r = await this.f(u.toString(), { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });

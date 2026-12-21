@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.19.1 (2026-12-16)
+
+- `log_check` summary names the witness job, not a vendor, and reports "up to the head the witness job co-signed" when the record passed (`witnessed.ok`), not on the token alone. Docstrings reworded the same way. No change to what is checked.
+
+## 1.19.0 (2026-12-16)
+
+- The witness job now co-signs each head with its own Ed25519 key, pinned in this release and published, signed, at `https://crawlcheck.io/api/v1/log/witness/key`. `log_check` verifies that co-signature (`witnessed.cosig`) and compares the published key with the pinned one.
+- `log_check`: a record without the earlier identity token passes on the co-signature alone; a record without a co-signature (an older server) is checked on the token as before; when both are present both must hold (`witnessed.ok`). `witnessed.warning` is set only when one of them fails.
+- New: `WITNESS_KEY`, `witness_message(batch, sth, time)`, `verify_witness_cosig(cosig, batch, sth, key=, published=)`.
+- The witness is described as what it is: CrawlCheck's own separately keyed scheduled job, run outside the serving system, not an independent party.
+
+## 1.18.1 (2026-12-16)
+
+- `agent` client option: the agent name every `preflight()` and `guard()` sends when a call passes none, so `with_preflight` connect guards are named too. Default: `CRAWLCHECK_AGENT`, else the running script's name, else `unnamed-sdk-client` with one warning. The client already sends `User-Agent: crawlcheck-python/<version>`. Same change as @crawlcheck/sdk 1.17.1.
+
+## 1.18.0 (2026-12-16)
+
+- `observer_identity(checks)`: reads `checks["observer_identity"]`, falling back to the deprecated `checks["github_identity"]` (served until 2027-06-16).
+- `WITNESS_TOKEN_ISSUER`: the witness token's expected issuer.
+- Witness-token verdict texts name "the token issuer" instead of a vendor. The checks are unchanged.
+
+## 1.17.3 (2026-12-09)
+
+- `with_preflight` with `continuity`: a refused connect decision's `decision_refused` event now carries the receipt's `reason_codes` and, for a scoped connect, the tool count and `tools_sha256` CrawlCheck read next to the approved one. Same change as @crawlcheck/sdk 1.16.6.
+
+## 1.17.2 (2026-12-09)
+
+- `with_preflight`: when the wrapper's own `list_tools` read fails during `initialize` (it raises, or the answer is not a list), it is read once more before the result is classified. Set the wait with `list_retry_s` (default 1.0). If the second read succeeds, the check compares that list. If both reads fail, the class is unchanged (`server_unavailable` or `response_malformed`), and `detail` keeps both errors. Same change as @crawlcheck/sdk 1.16.5.
+
+## 1.17.1 (2026-12-06)
+
+- `with_preflight` with `continuity`: when the wrapper's own `list_tools` raises during `initialize` (the server answered 502, the connection dropped), the record now says `server_unavailable` and keeps the error text in the event's `detail`. Earlier releases recorded `response_malformed` ("the tool list could not be parsed") and dropped the error. A `list_tools` answer that is not a list is still `response_malformed`. Both classes pause by default, so the connect decision is unchanged. `continuity_check` takes a new `list_error` argument.
+
 ## 1.17.0 (2026-11-25)
 
 - Security: verification now fails closed, so forged signed answers that earlier releases could report as accepted are rejected; upgrading is advised.
