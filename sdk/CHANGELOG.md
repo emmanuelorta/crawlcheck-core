@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.2 (2026-12-21)
+
+- `toolSetDigest` reads all three input forms of mcp-tool-set-digest/1 section 3: the tools array, a `tools/list` result object, and a JSON-RPC response. Before this only the array was read and the other two gave `TSD-TOOL`.
+- A result object with a `nextCursor` member, an empty string included, gives `TSD-PAGE`. An object with both a `tools` and a `result` member gives `TSD-TOOL`. Digests of a bare array are unchanged.
+- Tests: the specification's current 94 vectors (73 before), plus the wrapper cases.
+
 ## 1.19.1 (2026-12-16)
 
 - `logCheck` summary names the witness job, not a vendor, and reports "up to the head the witness job co-signed" when the record passed (`witnessed.ok`), not on the token alone. Docstrings reworded the same way. No change to what is checked.

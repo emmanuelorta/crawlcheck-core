@@ -166,9 +166,21 @@ export interface ToolSetDigest {
         extras_error?: ToolSetDigestCode;
     }[];
 }
+/** A tools/list result object. With a nextCursor member it is one page of several and has no digest (TSD-PAGE). */
+export interface ToolsListResult {
+    tools: unknown[];
+    nextCursor?: string;
+    _meta?: unknown;
+}
+/** A JSON-RPC response to tools/list. */
+export interface ToolsListResponse {
+    jsonrpc?: string;
+    id?: string | number | null;
+    result: ToolsListResult;
+}
 export declare const TSD_SPEC: "mcp-tool-set-digest/1";
-/** The contract and extras digests of a complete tools/list result as mcp-tool-set-digest/1 defines them. Each side is a digest or an error code; a member outside the contract never takes the contract digest away. Equals lock.jcs_v1 in the ordinary case. */
-export declare const toolSetDigest: (tools: unknown[], opts?: {
+/** The contract and extras digests of a complete tool list as mcp-tool-set-digest/1 defines them. Takes the tools array, the tools/list result object, or the JSON-RPC response (1.19.2). Each side is a digest or an error code; a member outside the contract never takes the contract digest away. Equals lock.jcs_v1 in the ordinary case. */
+export declare const toolSetDigest: (tools: unknown[] | ToolsListResult | ToolsListResponse, opts?: {
     partial?: boolean;
     perTool?: boolean;
 }) => Promise<ToolSetDigest>;
@@ -1045,7 +1057,7 @@ export interface ConformanceResult {
     must_reject: string | null;
 }
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export declare const SDK_VERSION = "1.19.1";
+export declare const SDK_VERSION = "1.19.2";
 export declare class CrawlCheck {
     readonly base: string;
     /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */

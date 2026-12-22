@@ -39,14 +39,16 @@ export type ToolSetDigestResult = {
 /** @typedef {{ digest: string, canonical: string } | { digest: null } | { error: ToolSetDigestCode, tool?: string }} ToolSetDigestSide */
 /** @typedef {{ spec: "mcp-tool-set-digest/1", contract: ToolSetDigestSide, extras: ToolSetDigestSide, tools?: { name: string, contract: string, extras: string | null, extras_error?: ToolSetDigestCode }[] }} ToolSetDigestResult */
 /**
- * The two digests of a complete tools/list result (every page joined). Each side is { digest, canonical } or
+ * The two digests of a complete tool list, given as the tools array (every page joined), a tools/list result object, or
+ * a JSON-RPC response holding one. A result with a nextCursor member is one page (TSD-PAGE); an object with both a tools
+ * and a result member is no input form (TSD-TOOL). Each side is { digest, canonical } or
  * { error: "TSD-…", tool? }; extras is { digest: null } when no tool carries a member outside the contract.
  * opts.partial: true when a page was not read: neither digest (TSD-PAGE). opts.perTool adds the optional per-tool digests.
- * @param {unknown} tools
+ * @param {unknown} input
  * @param {{ partial?: boolean, perTool?: boolean }} [opts]
  * @returns {Promise<ToolSetDigestResult>}
  */
-export declare function toolSetDigest(tools: unknown, opts?: {
+export declare function toolSetDigest(input: unknown, opts?: {
     partial?: boolean;
     perTool?: boolean;
 }): Promise<ToolSetDigestResult>;

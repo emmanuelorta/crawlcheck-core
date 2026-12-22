@@ -71,6 +71,21 @@ const extrasOf = (t) => Object.fromEntries(Object.entries(t).filter(([k]) => !Ob
 const byteCmp = (a, b) => { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; };
 const named = (e, t) => { if (e instanceof ToolSetDigestError && !e.tool && isObj(t) && typeof t.name === "string" && t.name && !LONE.test(t.name)) e.tool = t.name; return e; };
 
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;   // undefined is not JSON: an absent member
+/** Section 3: the tools array out of one of the three input forms (the array, a tools/list result, a JSON-RPC response). */
+function toolsOf(value) {
+  if (Array.isArray(value)) return value;
+  if (isObj(value)) for (const r of [value, has(value, "result") ? value.result : null]) {
+    if (!isObj(r)) continue;
+    if (has(r, "tools") && has(r, "result")) throw new ToolSetDigestError("TSD-TOOL", "an object holds both tools and result");
+    if (has(r, "tools") && Array.isArray(r.tools)) {
+      if (has(r, "nextCursor")) throw new ToolSetDigestError("TSD-PAGE", "the list has another page: read them all and pass the joined tools array");
+      return r.tools;
+    }
+  }
+  throw new ToolSetDigestError("TSD-TOOL", "the input holds no tools array");
+}
+
 async function contractOf(tools) {
   const rows = tools.map((t) => { try { const e = tsdContractEntry(t), text = tsdCanonical(e, 2); return { name: e.name, text, bytes: enc.encode(text) }; } catch (e) { throw named(e, t); } });
   rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : byteCmp(a.bytes, b.bytes)));
@@ -94,17 +109,21 @@ async function extrasDigestOf(tools) {
 /** @typedef {{ digest: string, canonical: string } | { digest: null } | { error: ToolSetDigestCode, tool?: string }} ToolSetDigestSide */
 /** @typedef {{ spec: "mcp-tool-set-digest/1", contract: ToolSetDigestSide, extras: ToolSetDigestSide, tools?: { name: string, contract: string, extras: string | null, extras_error?: ToolSetDigestCode }[] }} ToolSetDigestResult */
 /**
- * The two digests of a complete tools/list result (every page joined). Each side is { digest, canonical } or
+ * The two digests of a complete tool list, given as the tools array (every page joined), a tools/list result object, or
+ * a JSON-RPC response holding one. A result with a nextCursor member is one page (TSD-PAGE); an object with both a tools
+ * and a result member is no input form (TSD-TOOL). Each side is { digest, canonical } or
  * { error: "TSD-…", tool? }; extras is { digest: null } when no tool carries a member outside the contract.
  * opts.partial: true when a page was not read: neither digest (TSD-PAGE). opts.perTool adds the optional per-tool digests.
- * @param {unknown} tools
+ * @param {unknown} input
  * @param {{ partial?: boolean, perTool?: boolean }} [opts]
  * @returns {Promise<ToolSetDigestResult>}
  */
-export async function toolSetDigest(tools, opts = {}) {
+export async function toolSetDigest(input, opts = {}) {
   const out = { spec: TSD_SPEC, contract: null, extras: null };
   if (opts.partial) { out.contract = { error: "TSD-PAGE" }; out.extras = { error: "TSD-PAGE" }; return out; }
-  if (!Array.isArray(tools)) { out.contract = { error: "TSD-TOOL" }; out.extras = { error: "TSD-TOOL" }; return out; }
+  let tools;
+  try { tools = toolsOf(input); }
+  catch (e) { if (!(e instanceof ToolSetDigestError)) throw e; out.contract = { error: e.code }; out.extras = { error: e.code }; return out; }
   // Section 10: a set-level fault (TSD-TOOL) is found before any value is written, so it wins over TSD-TEXT / TSD-NUMBER in an earlier entry.
   try { for (const item of tools) toolObject(item); }
   catch (e) { if (!(e instanceof ToolSetDigestError)) throw e; const r = e.tool ? { error: e.code, tool: e.tool } : { error: e.code }; out.contract = r; out.extras = Object.assign({}, r); return out; }

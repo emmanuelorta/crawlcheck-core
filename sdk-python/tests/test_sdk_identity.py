@@ -33,7 +33,7 @@ class SdkIdentity(unittest.TestCase):
                 os.environ["CRAWLCHECK_AGENT"] = old
 
     def test_version(self):
-        self.assertEqual(C.VERSION, "1.19.1")
+        self.assertEqual(C.VERSION, "1.19.2")
 
 
 if __name__ == "__main__":

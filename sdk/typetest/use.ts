@@ -49,3 +49,11 @@ async function guardClasses() {
   return [cls, would, m, same, all, hop, fc, bad, kept];
 }
 void guardClasses;
+
+// 1.19.2: toolSetDigest takes the tools array, a tools/list result, or the JSON-RPC response holding one.
+import { toolSetDigest } from "../dist/index.js";
+interface ListToolsResult { tools: { name: string }[]; nextCursor?: string }
+export async function digestForms(result: ListToolsResult) {
+  await toolSetDigest(result.tools); await toolSetDigest(result);
+  await toolSetDigest({ jsonrpc: "2.0", id: 1, result });
+}

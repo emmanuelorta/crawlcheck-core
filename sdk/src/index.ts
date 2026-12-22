@@ -45,9 +45,13 @@ export const jcsExtras = J.jcsExtras as (t: McpTool) => Record<string, unknown>;
 export type ToolSetDigestCode = "TSD-PAGE" | "TSD-TOOL" | "TSD-NUMBER" | "TSD-TEXT" | "TSD-NAME" | "TSD-DEPTH";
 export type ToolSetDigestSide = { digest: string; canonical: string } | { digest: null } | { error: ToolSetDigestCode; tool?: string };
 export interface ToolSetDigest { spec: "mcp-tool-set-digest/1"; contract: ToolSetDigestSide; extras: ToolSetDigestSide; tools?: { name: string; contract: string; extras: string | null; extras_error?: ToolSetDigestCode }[] }
+/** A tools/list result object. With a nextCursor member it is one page of several and has no digest (TSD-PAGE). */
+export interface ToolsListResult { tools: unknown[]; nextCursor?: string; _meta?: unknown }
+/** A JSON-RPC response to tools/list. */
+export interface ToolsListResponse { jsonrpc?: string; id?: string | number | null; result: ToolsListResult }
 export const TSD_SPEC = T.TSD_SPEC as "mcp-tool-set-digest/1";
-/** The contract and extras digests of a complete tools/list result as mcp-tool-set-digest/1 defines them. Each side is a digest or an error code; a member outside the contract never takes the contract digest away. Equals lock.jcs_v1 in the ordinary case. */
-export const toolSetDigest = T.toolSetDigest as (tools: unknown[], opts?: { partial?: boolean; perTool?: boolean }) => Promise<ToolSetDigest>;
+/** The contract and extras digests of a complete tool list as mcp-tool-set-digest/1 defines them. Takes the tools array, the tools/list result object, or the JSON-RPC response (1.19.2). Each side is a digest or an error code; a member outside the contract never takes the contract digest away. Equals lock.jcs_v1 in the ordinary case. */
+export const toolSetDigest = T.toolSetDigest as (tools: unknown[] | ToolsListResult | ToolsListResponse, opts?: { partial?: boolean; perTool?: boolean }) => Promise<ToolSetDigest>;
 /** RFC 8785 text of a parsed JSON value; throws ToolSetDigestError (TSD-TEXT, TSD-NUMBER, TSD-DEPTH) where it has none. level: nesting level of v (1 = the tools array). */
 export const tsdCanonical = T.tsdCanonical as (v: unknown, level?: number) => string;
 export const ToolSetDigestError = T.ToolSetDigestError as new (code: ToolSetDigestCode, detail: string, tool?: string) => Error & { code: ToolSetDigestCode; tool?: string };
@@ -457,7 +461,7 @@ export class CrawlCheckError extends Error {
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export const SDK_VERSION = "1.19.1";
+export const SDK_VERSION = "1.19.2";
 const SDK_UNNAMED = "unnamed-sdk-client";
 let sdkWarned = false;
 function sdkDefaultAgent(): string {

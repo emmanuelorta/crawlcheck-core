@@ -114,6 +114,24 @@ def tsd_contract_entry(tool):
     return o
 
 
+def _tools_of(value):
+    """Section 3: the tools array out of one of the three input forms (the array, a tools/list result, a JSON-RPC
+    response)."""
+    if isinstance(value, (list, tuple)):
+        return value
+    if isinstance(value, dict):
+        for r in (value, value.get("result")):
+            if not isinstance(r, dict):
+                continue
+            if "tools" in r and "result" in r:
+                raise ToolSetDigestError("TSD-TOOL", "an object holds both tools and result")
+            if isinstance(r.get("tools"), (list, tuple)):
+                if "nextCursor" in r:
+                    raise ToolSetDigestError("TSD-PAGE", "the list has another page: read them all and pass the joined tools array")
+                return r["tools"]
+    raise ToolSetDigestError("TSD-TOOL", "the input holds no tools array")
+
+
 def _sri(text):
     return "sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
 
@@ -166,16 +184,20 @@ def _extras(tools):
 
 
 def tool_set_digest(tools, partial=False, per_tool=False):
-    """The two digests of a complete tools/list result (every page joined). Each side is {"digest", "canonical"} or
+    """The two digests of a complete tool list, given as the tools array (every page joined), a tools/list result object,
+    or a JSON-RPC response holding one. A result with a nextCursor member is one page (TSD-PAGE); an object with both a
+    tools and a result member is no input form (TSD-TOOL). Each side is {"digest", "canonical"} or
     {"error": "TSD-...", "tool"?}; extras is {"digest": None} when no tool carries a member outside the contract."""
     out = {"spec": TSD_SPEC, "contract": None, "extras": None}
     if partial:
         out["contract"] = {"error": "TSD-PAGE"}
         out["extras"] = {"error": "TSD-PAGE"}
         return out
-    if not isinstance(tools, (list, tuple)):
-        out["contract"] = {"error": "TSD-TOOL"}
-        out["extras"] = {"error": "TSD-TOOL"}
+    try:
+        tools = _tools_of(tools)
+    except ToolSetDigestError as e:
+        out["contract"] = {"error": e.code}
+        out["extras"] = {"error": e.code}
         return out
     # Section 10: a set-level fault (TSD-TOOL) is found before any value is written, so it wins over
     # TSD-TEXT / TSD-NUMBER in an earlier entry.
