@@ -24,7 +24,7 @@ inputs:
     description: '"false" skips the fix step (observe only).'
     default: "true"
   staple-dir:
-    description: Build output folder of a static site (e.g. dist). When set, the site's signed CrawlCheck verdict is written to <staple-dir>/.well-known/crawlcheck-staple.json, verified first. Run it in the job that deploys, at least weekly (a staple lasts 7 days).
+    description: Build output folder of a static site (e.g. dist). When set, the site's signed CrawlCheck verdict is written to <staple-dir>/.well-known/crawlcheck-staple.json, verified first. Run it in the job that deploys, and again before the staple expires (the run prints the date; https://crawlcheck.io/spec/staple gives the lifetime).
     default: ""
   staple-headers-file:
     description: A _headers file (Netlify, Cloudflare Pages) to add the CrawlCheck-Staple header to, e.g. dist/_headers. Only used with staple-dir.

@@ -19,8 +19,9 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "readme:facts": "node scripts/readme-facts.mjs",
-    "test": "node scripts/readme-facts.mjs --auto && node scripts/test-core.mjs"
+    "facts": "node scripts/readme-facts.mjs",
+    "skill:sync": "node scripts/sync-skill.mjs",
+    "test": "node scripts/readme-facts.mjs --check && node scripts/test-core.mjs"
   },
   "repository": {
     "type": "git",

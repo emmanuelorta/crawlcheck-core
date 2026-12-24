@@ -32,7 +32,6 @@ Turn on **Settings › Actions › General › Allow GitHub Actions to create an
 | `sitemap-path` | empty | Leave empty when a CMS or plugin generates the sitemap |
 | `branch` | `crawlcheck/fixes` | Re-runs update the same branch and pull request |
 | `token` | `github.token` | Needs contents and pull-requests write |
-
 | `fix` | `true` | `false` skips the fix step (observe only) |
 | `staple-dir` | empty | Static build folder: writes the signed verdict to `.well-known/crawlcheck-staple.json` there |
 | `staple-headers-file` | empty | A `_headers` file to add the `CrawlCheck-Staple` header to (Netlify, Cloudflare Pages) |
@@ -57,7 +56,7 @@ A staple is your site's own CrawlCheck verdict, signed by CrawlCheck, served by 
       - run: npm run deploy                    # your deploy
 ```
 
-The record is checked before anything is written (signed by a published CrawlCheck key, naming your domain, not expired), and a staple that would not verify is never deployed. A staple expires (the record says when), so deploy at least weekly (a `schedule:` trigger on the deploy workflow does it). Nothing is committed to your repository. Spec: https://crawlcheck.io/spec/staple
+The record is checked before anything is written (signed by a published CrawlCheck key, naming your domain, not expired), and a staple that would not verify is never deployed. A staple expires, and an expired one is ignored: the run prints the date and the JSON file holds it as `fresh_until`. Deploy again before then (a `schedule:` trigger on the deploy workflow does it); the spec gives the lifetime and how often to deploy. Nothing is committed to your repository. Spec: https://crawlcheck.io/spec/staple
 
 ## Observe from your own runner
 
@@ -79,6 +78,6 @@ jobs:
           observe: "true"
 ```
 
-Each run makes a fresh key and asks GitHub for a token bound to it; GitHub's token names your repository and workflow, so there is nothing to enrol and no secret to keep. The observer id is `gha:<owner>/<repo>`. The first run registers the repository; readings are stored and listed at once, and they count toward CrawlCheck's verdicts only after the waiting period every new observer has, given in the protocol below. Each reading carries what the requests got back: status, a few response headers and the page bytes (CrawlCheck stores them by their hash); no cookies or credentials are sent. A failed observation never fails the job. Protocol: https://crawlcheck.io/docs/observer-protocol#ci
+Each run makes a fresh key and asks GitHub for a token bound to it; GitHub's token names your repository and workflow, so there is nothing to enrol and no secret to keep. The observer id is `gha:<owner>/<repo>`. The first run registers the repository; readings are stored and listed at once, and they count toward CrawlCheck's verdicts only once the observer has been registered for a minimum number of days and has a minimum number of accepted readings, like every new observer; the protocol below states both. Each reading carries what the requests got back: status, a few response headers and the page bytes (CrawlCheck stores them by their hash); no cookies or credentials are sent. A failed observation never fails the job. Protocol: https://crawlcheck.io/docs/observer-protocol#ci
 
 Docs: https://github.com/emmanuelorta/crawlcheck-core/tree/main/action

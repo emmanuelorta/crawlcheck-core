@@ -20,7 +20,7 @@ CrawlCheck is also a remote MCP server, listed in the official MCP Registry as `
 - **Endpoint:** `https://crawlcheck.io/mcp`
 - **Transport:** Streamable HTTP (JSON-RPC 2.0 over HTTP POST)
 - **Authentication:** none. Every tool is free and needs no API key or account.
-- **Limits:** scans are rate limited per address; the current limit is in the [API documentation](https://crawlcheck.io/docs/api). Every signed answer verifies offline against `https://crawlcheck.io/.well-known/http-message-signatures-directory` (see the [SDKs](#sdks)).
+- **Limits:** each address may start only a few scans in a short window, and a scan over that limit is refused until the window passes. The current figure is in the server's own `initialize` instructions and in the [API documentation](https://crawlcheck.io/docs/api). Every signed answer verifies offline against `https://crawlcheck.io/.well-known/http-message-signatures-directory` (see the [SDKs](#sdks)).
 
 ### Client configuration
 
@@ -55,7 +55,7 @@ What the main tools do. The full current list, with each tool's input schema, is
 | `resolve_robots` | Whether each named answer engine, search crawler and training crawler may fetch one path, read the way crawlers read robots.txt. |
 | `resolve_rights` | Signed: what a site declares AI may do with a page (train, ground, summarize, cite, transact). |
 | `check_site_safety` | Whether a domain is listed as malware or phishing on public block lists, and where to request a review. |
-| `best_source` | Ranks several candidate sites, or the measured businesses for a trade and city, with signed reasons. |
+| `best_source` | Ranks a short list of candidate sites (the tool's description states the most it takes), or the measured businesses for a trade and city, with signed reasons. |
 | `mcp_servers` | A domain's MCP endpoints from the official MCP Registry with handshake status, tool count and tool-list drift. |
 | `mcp_precheck` | Signed: what public change logs will record when an MCP server ships a new tool list. |
 | `registry_lookup` | Whether a domain is in CrawlCheck's registry and which agent files it serves. |
@@ -66,8 +66,8 @@ What the main tools do. The full current list, with each tool's input schema, is
 | `field_check` | A signed verdict on one business fact (phone, address, hours or service area) against the business's own site and its dated history. |
 | `service_facts` | CrawlCheck's own figures with their date: its counts, how representative the public dataset is, and the crawler traffic seen on crawlcheck.io. |
 | `inspect_sitemap` | What a crawler finds in a site's sitemaps now: each file's status, the pages listed, last-changed dates and every problem. |
-| `verify_crawler_log` | Checks access-log lines: verified, spoofed or unverifiable per crawler-naming line. |
-| `video` | A checklist for one YouTube video, a channel's totals and uploads, or how a website carries its videos. |
+| `verify_crawler_log` | Checks access-log lines: verified, spoofed or unverifiable per crawler-naming line. Each call has a maximum number of lines, stated in the tool's input schema; send a longer log in parts. |
+| `video` | A checklist for one YouTube video, a channel's totals and uploads (up to the number the tool's description states), or how a website carries its videos. |
 | `search_docs` | Searches crawlcheck.io's published pages (guides, API reference, specifications, glossary) and returns the answering passages. |
 
 Call `preflight` before you read, cite, connect to or transact with a site or MCP server you have not verified, and follow its decision.
@@ -163,7 +163,7 @@ Three verdicts, never two. **Verified**: the address is inside a range the claim
 | Export | What it does |
 |---|---|
 | `identifyBot(ua)` | The named crawler token in a user-agent, longest match wins; `null` for browsers |
-| `verifyLines(lines, ranges)` | String or array of log lines → tally, rate, per-line verdicts |
+| `verifyLines(lines, ranges)` | String or array of log lines → tally, rate, per-line verdicts. One call reads the first <!-- facts:log-max-lines -->200<!-- /facts --> non-empty lines and at most <!-- facts:log-max-chars -->20000<!-- /facts --> characters, and `counted` says how many lines it read; pass a longer log in parts |
 | `verifyBotIP(bot, ip, ranges)` | `true` / `false` / `null` for one hit |
 | `loadRanges(fetch)` | Fetches the operators' published IP feeds (<!-- facts:feed-operators -->OpenAI, Anthropic, Perplexity, Google, Bing, Apple, DuckDuckGo, Mistral, Ahrefs, Amazon<!-- /facts -->) into the shape the verifier reads. The only network call in this module; an absent feed makes its operator unverifiable |
 | `ipInCidr(ip, cidr)`, `ip4ToInt`, `ip6ToBig` | Range matching, IPv4 and IPv6 (including IPv4-mapped) |

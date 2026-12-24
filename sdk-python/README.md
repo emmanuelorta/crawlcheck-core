@@ -57,7 +57,7 @@ The signing policy is read at the latest time a document states inside its signe
 
 Since 1.9.1 a key the rotation record lists as retired still counts for its own signing window when the expected purpose is worked out: after a decision-key rotation, receipts the old decision key signed inside its window verify, and no other key may sign a decision made while that key was live (key-policy suite cases retired-decision-key-*).
 
-Since 1.9.0 `log_check` reads the chain of signed heads in pages (`/api/v1/log/sths`) instead of one per batch, so a first check on a client holding no heads takes far fewer requests; an older server is still walked one head per request.
+Since 1.9.0 `log_check` reads the chain of signed heads up to <!-- facts:py-heads-per-request -->200<!-- /facts --> per request (`/api/v1/log/sths`) instead of one per batch, so a check takes far fewer requests; an older server is still walked one head per request.
 
 Since 1.8.0 an MCP connect decision names the server and, with a lockfile, its approved `tools_sha256` (`preflight(domain, "connect", mcp={"url": ..., "tools_sha256": ...})`; `with_preflight` sends it for you). CrawlCheck reads the live tools from its own network: a changed tool list comes back as `block`, and the signed receipt's `assessed` block says exactly which endpoint and tool state it covered.
 
@@ -71,7 +71,7 @@ Since 1.12.0 `guard()` leaves the split in `client.last_guard["acceptance"]`: `i
 
 ## Give your agent the check as a tool
 
-`agent_tools(cc)` returns the tools: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold) and `crawlcheck_fetch` (fetches a page only after its domain and every redirect hop are allowed). All fail closed.
+`agent_tools(cc)` returns the tools your agent can call itself: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold) and `crawlcheck_fetch` (fetches a page only after its domain and every redirect hop are allowed). All fail closed.
 
 ```python
 from crawlcheck import CrawlCheck, agent_tools, tools_for

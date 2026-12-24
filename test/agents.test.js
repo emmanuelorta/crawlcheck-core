@@ -21,7 +21,7 @@ test("every feed family named in BOT_FEED_OF has a feed URL", () => {
   // variant, harmless because matching is case-insensitive. Kept verbatim for parity.
   assert.equal(new Set(BOT_TOKENS.map((t) => t.toLowerCase())).size, BOT_TOKENS.length - 1);
   assert.equal(identifyBot("meta-externalagent/1.1"), "Meta-ExternalAgent");
-  assert.equal(CRAWLERS.length, 18);
+  assert.deepEqual(CRAWLERS.map((c) => c[0]), fx("agent-names.json").crawlers, "after adding a crawler: npm run facts");
 });
 
 test("ip4ToInt / ip6ToBig reject malformed input", () => {

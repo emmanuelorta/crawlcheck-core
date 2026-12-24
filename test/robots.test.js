@@ -51,9 +51,13 @@ test("no file / unreadable file is reported as unmeasured, never as a policy", (
   assert.equal(crawlerPolicy("<html>challenge</html>", true).measured, false);
 });
 
-test("the agent table has 116 entries and no duplicates", () => {
-  assert.equal(AGENTS.length, 116);
-  assert.equal(new Set(AGENTS.map((a) => a[0].toLowerCase())).size, 116);
+// The recorded names catch a lost agent. A new one needs one step: add it to the table, then npm run facts.
+test("the agent table holds every recorded name and no duplicates", () => {
+  const recorded = JSON.parse(fx("agent-names.json")).agents;
+  assert.ok(recorded.length > 100, "the recorded list itself was not emptied");
+  assert.deepEqual(AGENTS.map((a) => a[0]).filter((n) => !recorded.includes(n)), [], "new names: run npm run facts");
+  assert.deepEqual(recorded.filter((n) => !AGENTS.some((a) => a[0] === n)), [], "names lost from the table");
+  assert.equal(new Set(AGENTS.map((a) => a[0].toLowerCase())).size, AGENTS.length);
 });
 
 for (const d of ["crawlcheck.io", "terrariumstation.com"]) {
@@ -62,9 +66,10 @@ for (const d of ["crawlcheck.io", "terrariumstation.com"]) {
     const got = crawlerPolicy(fx(d + ".robots.txt"), false, expected.path);
     assert.equal(got.groups, expected.groups);
     assert.equal(got.shadowed_groups, expected.shadowed_groups);
-    assert.equal(got.agents.length, expected.agents.length);
-    for (let i = 0; i < got.agents.length; i++) {
-      const a = got.agents[i], b = expected.agents[i];
+    // Every agent in the capture must be here with the same answer. An agent added since has no captured answer yet.
+    for (const b of expected.agents) {
+      const a = got.agents.find((x) => x.ua === b.ua);
+      assert.ok(a, "agent " + b.ua + " is missing");
       assert.deepEqual({ ua: a.ua, allowed: a.allowed, allowed_root: a.allowed_root, named: a.named, rules_shadowed: a.rules_shadowed },
         { ua: b.ua, allowed: b.allowed, allowed_root: b.allowed_root, named: b.named, rules_shadowed: b.rules_shadowed }, "agent " + a.ua);
     }

@@ -20,13 +20,6 @@
   {"text": "17 13 * * 1", "why": "Value inside a code example. A cron schedule the reader sets."},
   {"text": "actions/checkout@v5", "why": "Value inside a code example. A tag of another project's action; it keeps working when newer tags appear."}
 ],
-"skills/crawlcheck/SKILL.md": [
-  {"text": "a 429 means", "why": "HTTP status code, defined by the protocol."},
-  {"text": "the route is 404 without one", "why": "HTTP status code, defined by the protocol."},
-  {"text": "two different quantities", "why": "Both quantities are named in the same sentence."},
-  {"text": "comparing two readings", "why": "Not a count of anything published."},
-  {"text": "CrawlCheck/1.0", "why": "User-agent token the service sends, fixed so that sites can match it."}
-],
 "sdk/README.md": [
   {"text": "Since 1.11.0 `guard()` also returns `acceptance`", "why": "Release that introduced the behaviour. History: it does not change when a new version ships."},
   {"text": "Since 1.9.1 a key", "why": "Release that introduced the behaviour. History: it does not change when a new version ships."},

@@ -48,7 +48,7 @@ The command-line verifier (`node node_modules/@crawlcheck/sdk/dist/verify.js [--
 
 Since 1.9.1 a key the rotation record lists as retired still counts for its own signing window when the expected purpose is worked out: after a decision-key rotation, receipts the old decision key signed inside its window verify, and no other key may sign a decision made while that key was live (key-policy suite cases retired-decision-key-*).
 
-Since 1.9.0 `logCheck` reads the chain of signed heads in pages (`/api/v1/log/sths`) instead of one per batch, so a first check on a client holding no heads takes far fewer requests; an older server is still walked one head per request.
+Since 1.9.0 `logCheck` reads the chain of signed heads up to <!-- facts:sdk-heads-per-request -->200<!-- /facts --> per request (`/api/v1/log/sths`) instead of one per batch, so a check takes far fewer requests; an older server is still walked one head per request.
 
 Since 1.8.0 an MCP connect decision names the server and, with a lockfile, its approved `tools_sha256` (`preflight(domain, "connect", { mcp: { url, tools_sha256 } })`; `withPreflight` sends it for you). CrawlCheck reads the live tools from its own network: a changed tool list comes back as `block`, and the signed receipt's `assessed` block says exactly which endpoint and tool state it covered.
 
@@ -112,14 +112,14 @@ v.decisions.transact;  // allow | warn | require_confirmation | block | unsuppor
 
 ## Hold the revocation list offline
 
-CrawlCheck signs a list of domains whose connect or transact decision is block now: an owner-declared incident, a suspected impersonation of a widely known brand, or an unconfirmed change to a payment, checkout, wallet, login, mail or MCP field. `syncRevocations()` fetches it (a `?since=` delta after the first sync), checks the signature and the published key, and applies it. From then on `guard()` refuses a listed domain for a listed action with no request at all, so it keeps working with the network cut:
+CrawlCheck signs a list of domains whose connect or transact decision is block now: an owner-declared incident, a suspected impersonation of one of the most visited sites (the API documentation says how many names are compared), or an unconfirmed change to a payment, checkout, wallet, login, mail or MCP field. `syncRevocations()` fetches it (a `?since=` delta after the first sync), checks the signature and the published key, and applies it. From then on `guard()` refuses a listed domain for a listed action with no request at all, so it keeps working with the network cut:
 
 ```js
 import fs from "node:fs";
 import { CrawlCheck, newRevocationStore } from "@crawlcheck/sdk";
 const store = fs.existsSync("cc-revocations.json") ? JSON.parse(fs.readFileSync("cc-revocations.json", "utf8")) : newRevocationStore();
 const client = new CrawlCheck({ revocationStore: store });
-await client.syncRevocations();                 // every poll_seconds (the list states it), and before going offline
+await client.syncRevocations();                 // on a timer (poll_seconds in /api/v1/revocations), and before going offline
 fs.writeFileSync("cc-revocations.json", JSON.stringify(client.revocations));
 const g = await client.guard("pay.example.com", "transact");
 g.revoked;                                      // set when the held list refused it: { domain, actions, causes, since }
@@ -250,8 +250,8 @@ const accept = r.accepted;                                          // never r.v
 ## Prove the verifier
 
 ```js
-const suite = await cc.conformance();   // the published real bundles and receipts, valid and tampered, with expected outputs
-suite.ok;                              // every fixture gave exactly its expected checks and verdict
+const suite = await cc.conformance();   // every published bundle and receipt, valid and tampered, with expected outputs
+suite.ok;                              // every fixture gave exactly its expected checks and verdict; suite.results has one entry each
 ```
 
 The package ships the built code only; the test suite lives in the source repository, where `npm test` runs the conformance suite and live checks against crawlcheck.io.
