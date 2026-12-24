@@ -1,6 +1,6 @@
 # crawlcheck (Python)
 
-Before your agent reads, cites, connects to or transacts with a domain, ask CrawlCheck. No dependencies; Python 3.8+.
+Before your agent reads, cites, connects to or transacts with a domain, ask CrawlCheck. No dependencies; Python <!-- facts:py-python -->3.8+<!-- /facts -->.
 
 ```
 pip install crawlcheck
@@ -37,7 +37,7 @@ from crawlcheck.langchain import crawlcheck_tools        # needs langchain-core
 tools = crawlcheck_tools(CrawlCheck(key="cc_..."))       # or CrawlCheck() with no key
 ```
 
-Three tools, the same in every framework: `crawlcheck_check_site` (a signed allow / warn / block decision before an agent
+The tools are the same in every framework: `crawlcheck_check_site` (a signed allow / warn / block decision before an agent
 reads, cites, connects to, pays or administers a site), `crawlcheck_verify_fact` (one phone, address, hours or service area
 checked against what the business publishes) and `crawlcheck_fetch` (fetches a page only after its domain and every
 redirect hop proceed). They fail closed. The package itself still has no dependencies; each adapter imports its framework
@@ -57,7 +57,7 @@ The signing policy is read at the latest time a document states inside its signe
 
 Since 1.9.1 a key the rotation record lists as retired still counts for its own signing window when the expected purpose is worked out: after a decision-key rotation, receipts the old decision key signed inside its window verify, and no other key may sign a decision made while that key was live (key-policy suite cases retired-decision-key-*).
 
-Since 1.9.0 `log_check` reads the chain of signed heads 200 per request (`/api/v1/log/sths`) instead of one per batch, so a first check on a client holding no heads takes one or two requests; an older server is still walked one head per request.
+Since 1.9.0 `log_check` reads the chain of signed heads up to <!-- facts:py-heads-per-request -->200<!-- /facts --> per request (`/api/v1/log/sths`) instead of one per batch, so a check takes far fewer requests; an older server is still walked one head per request.
 
 Since 1.8.0 an MCP connect decision names the server and, with a lockfile, its approved `tools_sha256` (`preflight(domain, "connect", mcp={"url": ..., "tools_sha256": ...})`; `with_preflight` sends it for you). CrawlCheck reads the live tools from its own network: a changed tool list comes back as `block`, and the signed receipt's `assessed` block says exactly which endpoint and tool state it covered.
 
@@ -71,7 +71,7 @@ Since 1.12.0 `guard()` leaves the split in `client.last_guard["acceptance"]`: `i
 
 ## Give your agent the check as a tool
 
-`agent_tools(cc)` returns three tools: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold) and `crawlcheck_fetch` (fetches a page only after its domain and every redirect hop are allowed). All fail closed.
+`agent_tools(cc)` returns the tools your agent can call itself: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold) and `crawlcheck_fetch` (fetches a page only after its domain and every redirect hop are allowed). All fail closed.
 
 ```python
 from crawlcheck import CrawlCheck, agent_tools, tools_for
@@ -132,7 +132,7 @@ with with_continuity(MCPServerAdapter(server_params), lock, mode="observe") as t
 
 ### Check the baseline before trusting it (1.14.0)
 
-Whoever can edit your approved lockfile can approve their own tools. So every gate (`McpPreflight` / `with_preflight` with `lock=`, `ContinuityGate` and the three framework adapters) checks the lockfile's signature once, when it is constructed, before it compares anything against it:
+Whoever can edit your approved lockfile can approve their own tools. So every gate (`McpPreflight` / `with_preflight` with `lock=`, `ContinuityGate` and the framework adapters) checks the lockfile's signature once, when it is constructed, before it compares anything against it:
 
 | `baseline["trust"]` | meaning |
 |---|---|
@@ -168,7 +168,7 @@ d = jcs_v1(tools)   # {"tools_sha256": "sha256-...", "extras_sha256": "sha256-..
 
 When the approved lockfile carries `jcs_v1`, `continuity_check` and every gate compare on it, over every tool: a moved contract is named `description_changed` or `schema_changed` (from `parts`), a moved extras digest `annotations_changed`, and any other change (a new `title`, `outputSchema`, `_meta`) `tool_changed` with a `detail`. Records say `baseline["alg"] == "jcs-v1"`. Pass `digest="lk-v1"` to compare on the v1 hashes instead. A missing `description` and `""` are the same contract under jcs-v1.
 
-Nothing is cut silently. `with_preflight` follows `nextCursor` to the last page; a list whose pages could not all be read is `tool_list_truncated` (and a v1 lockfile refuses it). A v1 lockfile hashes at most `LOCK_V1_MAX_TOOLS` (300) tools: past that, `lock_from_tools` returns `complete: False` with `offered`, `check_lock` answers `verdict "incomplete"`, `decision "block"`, and a v1 continuity check raises `tool_list_truncated`. jcs-v1 has no cap.
+Nothing is cut silently. `with_preflight` follows `nextCursor` to the last page; a list whose pages could not all be read is `tool_list_truncated` (and a v1 lockfile refuses it). A v1 lockfile hashes at most `LOCK_V1_MAX_TOOLS` (<!-- facts:py-lock-max-tools -->300<!-- /facts -->) tools: past that, `lock_from_tools` returns `complete: False` with `offered`, `check_lock` answers `verdict "incomplete"`, `decision "block"`, and a v1 continuity check raises `tool_list_truncated`. jcs-v1 has no cap.
 
 ## Catch a split view
 
@@ -215,4 +215,4 @@ Owner incidents, suspected impersonations and unconfirmed high-risk field change
 
 ## Look up without naming the domain
 
-`CrawlCheck(private_lookups=True)` makes `resolve()` and `resolve_for()` send only the first 2 hex characters of sha256(domain) and verify the matching answer locally. A domain with no public measurement raises `CrawlCheckError` (404) instead of a just-in-time answer. `preflight()` and `guard()` still send the domain: a receipt is bound to it.
+`CrawlCheck(private_lookups=True)` makes `resolve()` and `resolve_for()` send only a short prefix of sha256(domain), never the domain (<!-- facts:py-hash-prefix -->2<!-- /facts --> hex characters, and one more each time too many measured domains share it), and verify the matching answer locally. A domain with no public measurement raises `CrawlCheckError` (404) instead of a just-in-time answer. `preflight()` and `guard()` still send the domain: a receipt is bound to it.
