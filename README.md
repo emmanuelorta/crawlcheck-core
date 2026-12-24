@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/emmanuelorta/crawlcheck-core/actions/workflows/test.yml/badge.svg)](https://github.com/emmanuelorta/crawlcheck-core/actions/workflows/test.yml)
 
-The dependency-free modules of [CrawlCheck](https://crawlcheck.io), the verification layer for the agentic web, extracted from the production service. Use them to check, on your own machine, what a robots.txt file permits each AI crawler, whether a log line really came from the crawler it names, what an answer engine can quote from a page, and which agent files a site serves. No build step, no dependencies, ESM, Node 20+.
+The dependency-free modules of [CrawlCheck](https://crawlcheck.io), the verification layer for the agentic web, extracted from the production service. Use them to check, on your own machine, what a robots.txt file permits each AI crawler, whether a log line really came from the crawler it names, what an answer engine can quote from a page, and which agent files a site serves. No build step, no dependencies, ESM, Node <!-- facts:node -->20+<!-- /facts -->.
 
 For a full graded report on a live site, run the free scan at [crawlcheck.io](https://crawlcheck.io/). This package is for when you want to run the checks yourself, in a test, a CI job or your own tool.
 
@@ -20,7 +20,7 @@ CrawlCheck is also a remote MCP server, listed in the official MCP Registry as `
 - **Endpoint:** `https://crawlcheck.io/mcp`
 - **Transport:** Streamable HTTP (JSON-RPC 2.0 over HTTP POST)
 - **Authentication:** none. Every tool is free and needs no API key or account.
-- **Limits:** 5 scans per 10 seconds per address. Every signed answer verifies offline against `https://crawlcheck.io/.well-known/http-message-signatures-directory` (see the [SDKs](#sdks)).
+- **Limits:** scans are rate limited per address; the current limit is in the [API documentation](https://crawlcheck.io/docs/api). Every signed answer verifies offline against `https://crawlcheck.io/.well-known/http-message-signatures-directory` (see the [SDKs](#sdks)).
 
 ### Client configuration
 
@@ -43,6 +43,9 @@ Claude Desktop, Cursor, VS Code and other clients that take a JSON server list:
 Clients that only speak stdio can bridge with `npx mcp-remote https://crawlcheck.io/mcp`.
 
 ### Tools
+
+What the main tools do. The full current list, with each tool's input schema, is the server's own answer to `tools/list`.
+
 | Tool | What it does |
 |---|---|
 | `preflight` | One signed go/no-go decision (allow, warn, require_confirmation, block or unsupported) for one action (read, cite, connect, transact, administer) on one domain. |
@@ -52,32 +55,24 @@ Clients that only speak stdio can bridge with `npx mcp-remote https://crawlcheck
 | `resolve_robots` | Whether each named answer engine, search crawler and training crawler may fetch one path, read the way crawlers read robots.txt. |
 | `resolve_rights` | Signed: what a site declares AI may do with a page (train, ground, summarize, cite, transact). |
 | `check_site_safety` | Whether a domain is listed as malware or phishing on public block lists, and where to request a review. |
-| `best_source` | Ranks 2 to 10 candidate sites, or the measured businesses for a trade and city, with signed reasons. |
+| `best_source` | Ranks several candidate sites, or the measured businesses for a trade and city, with signed reasons. |
 | `mcp_servers` | A domain's MCP endpoints from the official MCP Registry with handshake status, tool count and tool-list drift. |
 | `mcp_precheck` | Signed: what public change logs will record when an MCP server ships a new tool list. |
 | `registry_lookup` | Whether a domain is in CrawlCheck's registry and which agent files it serves. |
 | `machine_record` | The stored machine record of one past scan, with the evidence roots and verifier links. |
 | `list_verified_capabilities` | What a domain declares agents can do (OpenAPI, MCP tools, A2A skills, API catalog), classed by safety, and which were confirmed. |
-| `fix_robots` | The domain's served robots.txt corrected (named groups that lost the * rules, missing Sitemap line). |
-| `fix_entitymap` | A starter entity map from the domain's latest scan, with anything the site never stated marked. |
-| `fix_machine_chain` | Fix plan for the MACHINE_CHAIN_HEAVY finding. |
-| `fix_mostly_code` | Fix plan for the PAGE_IS_MOSTLY_CODE finding. |
-| `fix_stale_cache` | Read-only fix plan for STALE_CACHE_SERVED. |
-| `draft_llms` | A draft llms.txt built from the homepage and up to 25 declared pages, for the owner to edit. |
+| `fix_plan` | A ready correction or an ordered fix plan for one known problem: the served robots.txt corrected, a draft llms.txt, a starter entity map, or the steps for a page that is mostly code, a stale cache or a heavy machine chain. |
 | `explain_finding` | Why one finding was reported: the evidence behind it and proof it is in the signed record. |
 | `field_check` | A signed verdict on one business fact (phone, address, hours or service area) against the business's own site and its dated history. |
-| `corpus_state` | How representative the public dataset is (domains measured, platform, rendering, size, language, kind). |
-| `public_counts` | CrawlCheck's own figures, read from source with a timestamp. |
-| `telemetry` | Verified-crawler traffic observed on crawlcheck.io: which named crawlers arrived and how many claims were confirmed. |
-| `verify_crawler_log` | Checks up to 200 access-log lines: verified, spoofed or unverifiable per crawler-naming line. |
-| `video_check` | A search and AI visibility checklist for one YouTube video. |
-| `video_channel` | A YouTube channel's totals and up to 200 uploads. |
-| `video_site` | How a website carries its videos (embeds, facades, VideoObject markup). |
+| `service_facts` | CrawlCheck's own figures with their date: its counts, how representative the public dataset is, and the crawler traffic seen on crawlcheck.io. |
+| `inspect_sitemap` | What a crawler finds in a site's sitemaps now: each file's status, the pages listed, last-changed dates and every problem. |
+| `verify_crawler_log` | Checks access-log lines: verified, spoofed or unverifiable per crawler-naming line. |
+| `video` | A checklist for one YouTube video, a channel's totals and uploads, or how a website carries its videos. |
 | `search_docs` | Searches crawlcheck.io's published pages (guides, API reference, specifications, glossary) and returns the answering passages. |
 
 Call `preflight` before you read, cite, connect to or transact with a site or MCP server you have not verified, and follow its decision.
 
-The live server is the source of truth for each tool's description and input schema: call `tools/list` on `https://crawlcheck.io/mcp`, or read the [API documentation](https://crawlcheck.io/docs/api).
+For the API behind the tools and its limits, read the [API documentation](https://crawlcheck.io/docs/api). CrawlCheck's live figures (crawler profiles, rules, sites measured), each with its date and source, are at [spec/canonical.json](https://crawlcheck.io/spec/canonical.json).
 
 ## Install
 
@@ -102,7 +97,7 @@ policy.drift;
 // [] (see "The other direction" below)
 ```
 
-For each of 116 named agents (answer engines, search indexes, training crawlers, tools, social unfurlers, regional engines, and a few retired names still seen in robots.txt files) it reports which user-agent group applies (`named`), whether the given path and the root are allowed under that group, and whether the group **shadows** a `*` disallow or **drifts** from a `*` allow exception.
+For each of <!-- facts:named-agents -->116<!-- /facts --> named agents (answer engines, search indexes, training crawlers, tools, social unfurlers, regional engines, and a few retired names still seen in robots.txt files) it reports which user-agent group applies (`named`), whether the given path and the root are allowed under that group, and whether the group **shadows** a `*` disallow or **drifts** from a `*` allow exception.
 
 ### The shadowing defect
 
@@ -170,7 +165,7 @@ Three verdicts, never two. **Verified**: the address is inside a range the claim
 | `identifyBot(ua)` | The named crawler token in a user-agent, longest match wins; `null` for browsers |
 | `verifyLines(lines, ranges)` | String or array of log lines → tally, rate, per-line verdicts |
 | `verifyBotIP(bot, ip, ranges)` | `true` / `false` / `null` for one hit |
-| `loadRanges(fetch)` | Fetches the operators' published IP feeds (OpenAI, Anthropic, Perplexity, Google, Bing, Apple) into the shape the verifier reads. The only network call in this module; an absent feed makes its operator unverifiable |
+| `loadRanges(fetch)` | Fetches the operators' published IP feeds (<!-- facts:feed-operators -->OpenAI, Anthropic, Perplexity, Google, Bing, Apple, DuckDuckGo, Mistral, Ahrefs, Amazon<!-- /facts -->) into the shape the verifier reads. The only network call in this module; an absent feed makes its operator unverifiable |
 | `ipInCidr(ip, cidr)`, `ip4ToInt`, `ip6ToBig` | Range matching, IPv4 and IPv6 (including IPv4-mapped) |
 | `BOT_TOKENS`, `BOT_FEED_OF`, `BOT_IP_FEEDS`, `CRAWLERS` | The tables: tokens, token → feed family, feed URLs, and the operator/role/purpose table |
 

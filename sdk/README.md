@@ -18,7 +18,7 @@ const { proceed, receipt } = await cc.guard("example.com", "read", { agent: "MyA
 
 Since 1.11.0 `guard()` also returns `acceptance`: the separate questions a single "verified" used to answer at once, so nothing can mistake "signature valid" for "safe to proceed".
 
-Every CrawlCheck request has a time limit: `new CrawlCheck({ timeoutMs: 5000 })` (default 30000, 0 turns it off); when it passes, `guard()` returns `proceed: false` with `failure_class: "check_timeout"`.
+Every CrawlCheck request has a time limit: `new CrawlCheck({ timeoutMs: 5000 })` (default <!-- facts:sdk-timeout-ms -->30000<!-- /facts -->, 0 turns it off); when it passes, `guard()` returns `proceed: false` with `failure_class: "check_timeout"`.
 
 Every `guard()` and `guardedFetch()` result also carries `failure_class`: `null` when it proceeds, otherwise one word for why not (`service_unavailable`, `check_timeout`, `response_malformed`, `signature_invalid`, `key_unknown`, `key_retired`, `server_identity_mismatch`, `evidence_expired`, `operation_mismatch`, `replay_mismatch`, `decision_refused`, `revoked`, `split_view`, and `fetch_refused` from `guardedFetch` only; the list is `GUARD_FAILURE_CLASSES`). Pass `mode: "observe"` to run every check and refuse nothing: `proceed` is then always true, and `would_proceed`, `failure_class` and `why` say what `enforce` (the default) would have done. `onRecord(result)` receives every result in both modes.
 
@@ -48,7 +48,7 @@ The command-line verifier (`node node_modules/@crawlcheck/sdk/dist/verify.js [--
 
 Since 1.9.1 a key the rotation record lists as retired still counts for its own signing window when the expected purpose is worked out: after a decision-key rotation, receipts the old decision key signed inside its window verify, and no other key may sign a decision made while that key was live (key-policy suite cases retired-decision-key-*).
 
-Since 1.9.0 `logCheck` reads the chain of signed heads 200 per request (`/api/v1/log/sths`) instead of one per batch, so a first check on a client holding no heads takes one or two requests; an older server is still walked one head per request.
+Since 1.9.0 `logCheck` reads the chain of signed heads in pages (`/api/v1/log/sths`) instead of one per batch, so a first check on a client holding no heads takes far fewer requests; an older server is still walked one head per request.
 
 Since 1.8.0 an MCP connect decision names the server and, with a lockfile, its approved `tools_sha256` (`preflight(domain, "connect", { mcp: { url, tools_sha256 } })`; `withPreflight` sends it for you). CrawlCheck reads the live tools from its own network: a changed tool list comes back as `block`, and the signed receipt's `assessed` block says exactly which endpoint and tool state it covered.
 
@@ -60,7 +60,7 @@ Since 1.8.0 they also apply the signing policy (https://crawlcheck.io/keys#polic
 
 ## Give your agent the check as a tool
 
-Three tools your agent can call itself: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold: does the business publish it, did it once, or whose is it) and `crawlcheck_fetch` (fetches a page only after its domain, and every redirect hop, is allowed). All fail closed.
+Tools your agent can call itself: `crawlcheck_check_site` (the signed, verified decision for an action on a site, including the business facts the site publishes and which AI engines get them wrong), `crawlcheck_verify_fact` (one signed verdict on a phone number, address, hours or service area you hold: does the business publish it, did it once, or whose is it) and `crawlcheck_fetch` (fetches a page only after its domain, and every redirect hop, is allowed). All fail closed.
 
 ```js
 import { CrawlCheck, agentTools, toolsFor, vercelTools, langchainTools } from "@crawlcheck/sdk";
@@ -112,14 +112,14 @@ v.decisions.transact;  // allow | warn | require_confirmation | block | unsuppor
 
 ## Hold the revocation list offline
 
-CrawlCheck signs a list of domains whose connect or transact decision is block now: an owner-declared incident, a suspected impersonation of a top-10,000 brand, or an unconfirmed change to a payment, checkout, wallet, login, mail or MCP field. `syncRevocations()` fetches it (a `?since=` delta after the first sync), checks the signature and the published key, and applies it. From then on `guard()` refuses a listed domain for a listed action with no request at all, so it keeps working with the network cut:
+CrawlCheck signs a list of domains whose connect or transact decision is block now: an owner-declared incident, a suspected impersonation of a widely known brand, or an unconfirmed change to a payment, checkout, wallet, login, mail or MCP field. `syncRevocations()` fetches it (a `?since=` delta after the first sync), checks the signature and the published key, and applies it. From then on `guard()` refuses a listed domain for a listed action with no request at all, so it keeps working with the network cut:
 
 ```js
 import fs from "node:fs";
 import { CrawlCheck, newRevocationStore } from "@crawlcheck/sdk";
 const store = fs.existsSync("cc-revocations.json") ? JSON.parse(fs.readFileSync("cc-revocations.json", "utf8")) : newRevocationStore();
 const client = new CrawlCheck({ revocationStore: store });
-await client.syncRevocations();                 // every poll_seconds (60), and before going offline
+await client.syncRevocations();                 // every poll_seconds (the list states it), and before going offline
 fs.writeFileSync("cc-revocations.json", JSON.stringify(client.revocations));
 const g = await client.guard("pay.example.com", "transact");
 g.revoked;                                      // set when the held list refused it: { domain, actions, causes, since }
@@ -129,7 +129,7 @@ g.revoked;                                      // set when the held list refuse
 
 ## Look up without naming the domain
 
-`new CrawlCheck({ privateLookups: true })` makes `resolve()` and `resolveFor()` send only the first 2 hex characters of sha256(domain); the signed answer is picked out of the bucket and verified locally. A domain CrawlCheck has never measured raises a 404 instead of a just-in-time answer, because making one would name it. `preflight()` and `guard()` still send the domain: a receipt is bound to it.
+`new CrawlCheck({ privateLookups: true })` makes `resolve()` and `resolveFor()` send only a short prefix of sha256(domain), never the domain: <!-- facts:sdk-hash-prefix -->2<!-- /facts --> hex characters, and one more each time too many measured domains share it; the signed answer is picked out of the bucket and verified locally. A domain CrawlCheck has never measured raises a 404 instead of a just-in-time answer, because making one would name it. `preflight()` and `guard()` still send the domain: a receipt is bound to it.
 
 ## Preflight inside your MCP client
 
@@ -226,7 +226,7 @@ const d = await jcsV1(tools);   // { tools_sha256: "sha256-…", extras_sha256: 
 
 When the approved lockfile carries `jcs_v1`, `continuityCheck` and every gate compare on it, over every tool: a moved contract is named `description_changed` or `schema_changed` (from `parts`), a moved extras digest `annotations_changed`, and any other change (a new `title`, `outputSchema`, `_meta`) `tool_changed` with a `detail`. Records say `baseline.alg: "jcs-v1"`. Pass `digest: "lk-v1"` to compare on the v1 hashes instead. A missing `description` and `""` are the same contract under jcs-v1 (see the spec's notes on empty fields).
 
-Nothing is cut silently. `withPreflight` follows `nextCursor` to the last page; a list whose pages could not all be read is `tool_list_truncated` (and a v1 lockfile refuses it). A v1 lockfile hashes at most `LOCK_V1_MAX_TOOLS` (300) tools: past that, `lockFromTools` returns `complete: false` with `offered`, `checkLock` answers `verdict: "incomplete"`, `decision: "block"`, and a v1 continuity check raises `tool_list_truncated`. jcs-v1 has no cap.
+Nothing is cut silently. `withPreflight` follows `nextCursor` to the last page; a list whose pages could not all be read is `tool_list_truncated` (and a v1 lockfile refuses it). A v1 lockfile hashes at most `LOCK_V1_MAX_TOOLS` (<!-- facts:sdk-lock-max-tools -->300<!-- /facts -->) tools: past that, `lockFromTools` returns `complete: false` with `offered`, `checkLock` answers `verdict: "incomplete"`, `decision: "block"`, and a v1 continuity check raises `tool_list_truncated`. jcs-v1 has no cap.
 
 ## Do not trust the API: check the evidence yourself
 
@@ -250,7 +250,7 @@ const accept = r.accepted;                                          // never r.v
 ## Prove the verifier
 
 ```js
-const suite = await cc.conformance();   // 19 real bundles and receipts, valid and tampered, with expected outputs
+const suite = await cc.conformance();   // the published real bundles and receipts, valid and tampered, with expected outputs
 suite.ok;                              // every fixture gave exactly its expected checks and verdict
 ```
 
@@ -277,4 +277,4 @@ fs.writeFileSync("cc-log.json", JSON.stringify(client.log));
 
 A refused request throws `CrawlCheckError` with `status`, `body` and `locked` (true for "this needs a licence for the domain").
 
-Requires Node 20+ or any current browser (WebCrypto Ed25519).
+Requires Node <!-- facts:sdk-node -->20+<!-- /facts --> or any current browser (WebCrypto Ed25519).

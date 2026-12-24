@@ -57,7 +57,7 @@ A staple is your site's own CrawlCheck verdict, signed by CrawlCheck, served by 
       - run: npm run deploy                    # your deploy
 ```
 
-The record is checked before anything is written (signed by a published CrawlCheck key, naming your domain, not expired), and a staple that would not verify is never deployed. A staple lasts 7 days, so deploy at least weekly (a `schedule:` trigger on the deploy workflow does it). Nothing is committed to your repository. Spec: https://crawlcheck.io/spec/staple
+The record is checked before anything is written (signed by a published CrawlCheck key, naming your domain, not expired), and a staple that would not verify is never deployed. A staple expires (the record says when), so deploy at least weekly (a `schedule:` trigger on the deploy workflow does it). Nothing is committed to your repository. Spec: https://crawlcheck.io/spec/staple
 
 ## Observe from your own runner
 
@@ -79,6 +79,6 @@ jobs:
           observe: "true"
 ```
 
-Each run makes a fresh key and asks GitHub for a token bound to it; GitHub's token names your repository and workflow, so there is nothing to enrol and no secret to keep. The observer id is `gha:<owner>/<repo>`. The first run registers the repository; readings are stored and listed at once, and they count toward CrawlCheck's verdicts after 7 days and 20 accepted readings, like every new observer. Each reading carries what the requests got back: status, a few response headers and the page bytes (CrawlCheck stores them by their hash); no cookies or credentials are sent. A failed observation never fails the job. Protocol: https://crawlcheck.io/docs/observer-protocol#ci
+Each run makes a fresh key and asks GitHub for a token bound to it; GitHub's token names your repository and workflow, so there is nothing to enrol and no secret to keep. The observer id is `gha:<owner>/<repo>`. The first run registers the repository; readings are stored and listed at once, and they count toward CrawlCheck's verdicts only after the waiting period every new observer has, given in the protocol below. Each reading carries what the requests got back: status, a few response headers and the page bytes (CrawlCheck stores them by their hash); no cookies or credentials are sent. A failed observation never fails the job. Protocol: https://crawlcheck.io/docs/observer-protocol#ci
 
 Docs: https://github.com/emmanuelorta/crawlcheck-core/tree/main/action

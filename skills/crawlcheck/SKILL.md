@@ -76,23 +76,25 @@ Returns a JSON record: `grade`, `overall`, `section_scores`, `findings`
 (each with a code, severity, path and evidence), and the raw measurements
 behind them. A full URL is accepted in place of a bare domain.
 
-Free scans have no per-address daily limit; a site-wide daily budget of free scans
-applies (a licence key is never affected). Requests are rate limited to 5 per 10 seconds
-per address; a 429 means that burst limit - wait a minute, or POST to
+Free scans are limited; the current allowance is at https://crawlcheck.io/pricing
+(a licence key is never affected). Requests are also rate limited per address (the
+limit is at https://crawlcheck.io/docs/api); a 429 means that burst limit - wait a minute, or POST to
 https://crawlcheck.io/api/scan/licensed with a licence key in the
 `x-crawlcheck-key` header.
 
 ## MCP
 
-Stateless Streamable HTTP server at POST https://crawlcheck.io/mcp with the
-tools preflight, best_source, resolve_domain, field_check, scan_domain, list_verified_capabilities, mcp_servers, verify_crawler_log, corpus_state, resolve_robots, resolve_rights, check_site_safety, draft_llms, fix_robots, fix_entitymap, video_check, video_channel, video_site, registry_lookup, crawler_path, public_counts, telemetry, fix_mostly_code, fix_stale_cache, fix_machine_chain, explain_finding, machine_record and mcp_precheck - one per key-free endpoint. Card at
-/.well-known/mcp/server-card.json. OpenAPI 3.1 at /openapi.json.
+Stateless Streamable HTTP server at POST https://crawlcheck.io/mcp. Call
+`tools/list` there for the current tools and their input schemas; start with
+preflight (one decision before one action), resolve_domain (the full signed
+record) and scan_domain (a fresh graded scan). No key is needed. Card at
+/.well-known/mcp/server-card.json. OpenAPI document at /openapi.json.
 
 ## Adjudicate crawler claims in a log
 
 POST https://crawlcheck.io/api/tool/verify
 
-Paste up to 200 raw access-log lines. Each line naming a crawler is checked
+Paste raw access-log lines. Each line naming a crawler is checked
 against that operator's published IP ranges and returned as **verified**,
 **spoofed**, or **unverifiable** when the operator publishes no ranges. The
 forged rate divides by verified plus spoofed only, and the response states
@@ -122,12 +124,12 @@ Header: x-crawlcheck-key: cc_...  (a licence key; the route is 404 without one)
 
 Some platforms answer a datacentre fetch with a challenge page, so the
 entity corroboration row for that sameAs target reads unverifiable. Post
-the page as your browser saw it (at least 512 bytes) and CrawlCheck reads
+the whole page as your browser saw it and CrawlCheck reads
 the observation in place of its own fetch - only for rows its own fetch
 left unverifiable, never overriding a live result - and labels the row
 owner-browser. The observation is bound to the licence's domains and can
 only change reports about sites the licensee holds. The page's canonical
-must name the same host as the url. Kept 30 days. Returns `key`, `sha`,
+must name the same host as the url. Kept for `expires_days` days. Returns `key`, `sha`,
 `bytes`, `at`, `expires_days` and `bound_to`.
 
 ## Registry
@@ -137,7 +139,7 @@ GET https://crawlcheck.io/api/registry?host=example.com
 Whether a domain is listed and which shelves it is on: llms, agents,
 mediakit, entity, aipolicy, agentapi. A shelf is a measurement from the
 domain's last scan, never a submission. Without `host`: shelf counts and
-rows, up to `limit` (500) per page from `offset`; `next` is the URL of
+rows, up to `limit` per page from `offset`; `next` is the URL of
 the following page and is null on the last one.
 
 ## Live counters
@@ -153,7 +155,7 @@ distinguished them - plus `crawler_visits`, `queue`, `identities_sent`,
 the scored ones carry weight in the grade), `findings_published`,
 `guides_published`, and an `at` timestamp
 for the moment the counts were read. CORS is open and no key is needed.
-Cached 60 seconds; safe to poll. Prefer this to scraping /data.
+Cached briefly; safe to poll. Prefer this to scraping /data.
 
 `crawler_visits` is a rolling window, not a running total, so it moves in
 both directions. Read the `at` field before comparing two readings.

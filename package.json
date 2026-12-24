@@ -19,7 +19,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node scripts/test-core.mjs"
+    "readme:facts": "node scripts/readme-facts.mjs",
+    "test": "node scripts/readme-facts.mjs --auto && node scripts/test-core.mjs"
   },
   "repository": {
     "type": "git",
