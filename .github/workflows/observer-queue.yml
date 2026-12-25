@@ -1,6 +1,7 @@
 name: Queue observer
 # Takes tasks from CrawlCheck's public observation queue twice an hour and posts signed readings from this
-# repository's runner as gha:emmanuelorta/crawlcheck-core. No secret: the run is proven by a GitHub OIDC token.
+# repository's runner. With the secret CC_READER_KEY each reading is signed with this reader's own enrolled key; without it the
+# run is proven by a GitHub OIDC token.
 on:
   schedule:
     - cron: "11 * * * *"
@@ -25,4 +26,5 @@ jobs:
       - name: Observe the queue
         env:
           CC_DOMAIN: ""
+          CC_READER_KEY: ${{ secrets.CC_READER_KEY }}
         run: node action/observe.mjs

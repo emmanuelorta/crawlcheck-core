@@ -6,6 +6,10 @@
 // SHA-256 of that key. GitHub signs the token naming this repository, workflow and run; CrawlCheck checks it against
 // GitHub's published keys. The observer id is gha:<owner>/<repo>. The private key never leaves the run.
 // Needs Node 20+ and `permissions: id-token: write` on the job.
+//
+// Or a lasting key: with CC_READER_KEY set ({id, x, d, network, operator}: an Ed25519 key already enrolled under the open observer
+// protocol, https://crawlcheck.io/docs/observer-protocol) the reading is signed with that key under that id, no token is asked for or
+// sent, and the signed text carries only what the key's owner wrote about the reader. The log then prints counts only.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -31,6 +35,17 @@ export function newKey() {
 }
 export function audienceFor(pub) { return "crawlcheck-observer:" + crypto.createHash("sha256").update(Buffer.from(pub.x, "base64url")).digest("base64url"); }
 export function signEnvelope(env, privateKey) { return crypto.sign(null, Buffer.from(SIG_PREFIX + canon(env), "utf8"), privateKey).toString("base64url"); }
+
+export const TASKS_PREFIX = "crawlcheck-observer-tasks-v1\n";
+export function readerKey(raw) {   // null = not set; anything malformed stops the step, and no message ever holds the private half
+  if (!raw || !String(raw).trim()) return null;
+  let k; try { k = JSON.parse(raw); } catch { throw new Error("CC_READER_KEY is not JSON"); }
+  const h = /^[A-Za-z0-9_-]{43}$/;
+  if (!k || !/^ind:[a-z0-9][a-z0-9-]{2,31}$/.test(String(k.id || "")) || !h.test(String(k.x || "")) || !h.test(String(k.d || ""))) throw new Error("CC_READER_KEY is not {id, x, d}");
+  let privateKey, x; try { privateKey = crypto.createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", x: k.x, d: k.d }, format: "jwk" }); x = crypto.createPublicKey(privateKey).export({ format: "jwk" }).x; } catch { throw new Error("CC_READER_KEY does not hold a usable key"); }
+  if (x !== k.x) throw new Error("CC_READER_KEY: the two halves do not belong together");
+  return { id: k.id, privateKey, pub: { kty: "OKP", crv: "Ed25519", x: k.x }, network: String(k.network || "not stated").slice(0, 120), operator: String(k.operator || "").slice(0, 120) || null };
+}
 
 export async function fetchOne(url, ident, timeoutMs, F) {
   const t0 = Date.now();
@@ -59,22 +74,25 @@ export async function observe(opts) {
   const domain = String(opts.domain || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
   // queue mode (2026-10-26): an empty domain asks CrawlCheck for tasks from its public queue (the scheduled observer in this repo).
   const repo = opts.repository || E.GITHUB_REPOSITORY;
-  if (!repo) throw new Error("GITHUB_REPOSITORY is not set: run this inside GitHub Actions");
-  const observerId = "gha:" + repo;
+  const own = readerKey(opts.readerKey !== undefined ? opts.readerKey : E.CC_READER_KEY);
+  if (!repo && !own) throw new Error("GITHUB_REPOSITORY is not set: run this inside GitHub Actions");
+  const observerId = own ? own.id : "gha:" + repo;
   const script = fs.readFileSync(fileURLToPath(import.meta.url));
-  const software = Object.assign({}, SOFTWARE, { script_sha256: sha256hex(script) });
-  const { privateKey, pub } = newKey();
-  const oidc = await opts.oidcToken(audienceFor(pub));
+  const software = own ? { name: "crawlcheck-observer", version: "1.1.0" } : Object.assign({}, SOFTWARE, { script_sha256: sha256hex(script) });
+  const { privateKey, pub } = own || newKey();
+  const oidc = own ? undefined : await opts.oidcToken(audienceFor(pub));
   const runnerEnv = E.RUNNER_ENVIRONMENT || null;
-  const vantage = { provider: runnerEnv === "self-hosted" ? "self-hosted GitHub Actions runner" : "GitHub-hosted runner (Microsoft Azure)", runner_environment: runnerEnv, runner_os: E.RUNNER_OS || null, runner_arch: E.RUNNER_ARCH || null };
+  const vantage = own ? { provider: own.network, operated_by: own.operator, country: null } : { provider: runnerEnv === "self-hosted" ? "self-hosted GitHub Actions runner" : "GitHub-hosted runner (Microsoft Azure)", runner_environment: runnerEnv, runner_os: E.RUNNER_OS || null, runner_arch: E.RUNNER_ARCH || null };
+  const now = new Date().toISOString();
+  const signed = own ? { "x-cc-observer-id": own.id, "x-cc-observer-time": now, "x-cc-observer-sig": crypto.sign(null, Buffer.from(TASKS_PREFIX + own.id + "\n" + now, "utf8"), privateKey).toString("base64url"), "user-agent": "crawlcheck-observer/1" } : null;
   const t0 = Date.now();
-  const tk = await F(BASE + "/api/observe/tasks" + (domain ? "?domains=" + encodeURIComponent(domain) : ""), { headers: { authorization: "Bearer " + oidc, "x-cc-observer-id": observerId, "x-cc-observer-key": JSON.stringify(pub), "user-agent": "crawlcheck-action-observer/1" } });
+  const tk = await F(BASE + "/api/observe/tasks" + (domain ? "?domains=" + encodeURIComponent(domain) : ""), { headers: signed || { authorization: "Bearer " + oidc, "x-cc-observer-id": observerId, "x-cc-observer-key": JSON.stringify(pub), "user-agent": "crawlcheck-action-observer/1" } });
   const rtt = Date.now() - t0;
   const plan = await tk.json().catch(() => ({}));
   if (!tk.ok) throw new Error("tasks refused: HTTP " + tk.status + " " + JSON.stringify(plan).slice(0, 300));
   const serverDate = tk.headers.get("date");
   const skew = serverDate ? Math.round(Date.parse(serverDate) - (t0 + rtt / 2)) : null;
-  const run = { repository: repo, run_id: E.GITHUB_RUN_ID || null, run_attempt: E.GITHUB_RUN_ATTEMPT || null, sha: E.GITHUB_SHA || null };
+  const run = own ? { run_id: crypto.randomUUID() } : { repository: repo, run_id: E.GITHUB_RUN_ID || null, run_attempt: E.GITHUB_RUN_ATTEMPT || null, sha: E.GITHUB_SHA || null };
   const results = [];
   for (const task of plan.tasks || []) {
     const got = await Promise.all(task.identities.map((i) => fetchOne(task.url, i, 12000, opts.siteFetch || F)));
@@ -88,7 +106,7 @@ export async function observe(opts) {
     const pj = await pr.json().catch(() => ({}));
     results.push({ domain: task.domain, status: pr.status, ok: !!pj.ok, sha256: pj.sha256 || null, error: pj.error || null, identities: got.map((g) => g.row.identity + ":" + (g.row.status || "x")).join(" ") });
   }
-  return { observer_id: observerId, reputation: plan.observer && plan.observer.reputation || null, tasks: (plan.tasks || []).length, results };
+  return { observer_id: observerId, quiet: !!own, reputation: plan.observer && plan.observer.reputation || null, tasks: (plan.tasks || []).length, results };
 }
 
 // The request token is a GitHub credential. It is sent to GitHub's own token service over https and to no other host.
@@ -100,6 +118,13 @@ export function githubTokenUrl(raw) {
 }
 
 async function main() {
+  if (String(process.env.CC_READER_KEY || "").trim()) {
+    const r = await observe({ base: process.env.CC_API, domain: process.env.CC_DOMAIN, oidcToken: async () => undefined });
+    const bad = r.results.filter((x) => !x.ok);
+    console.log("readings: " + r.results.length + " taken, " + (r.results.length - bad.length) + " stored");   // counts only: a public log must not tie a reading to a run
+    if (bad.length) console.log("::warning::" + bad.length + " reading(s) not accepted: HTTP " + Array.from(new Set(bad.map((x) => x.status))).join(", "));
+    return;
+  }
   if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
     console.log("::warning::observe: the job needs `permissions: id-token: write` to prove which repository is observing; skipped.");
     return;
