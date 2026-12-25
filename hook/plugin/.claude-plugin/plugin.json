@@ -1,0 +1,8 @@
+{
+  "name": "crawlcheck-guard",
+  "description": "One check before a page is fetched or a remote MCP tool is called: warns, asks or blocks for a named reason, and shows you when a tool's text changed.",
+  "author": { "name": "VSNARY", "url": "https://crawlcheck.io" },
+  "homepage": "https://crawlcheck.io/for-agents#install",
+  "repository": "https://github.com/emmanuelorta/crawlcheck-core",
+  "license": "MIT"
+}
