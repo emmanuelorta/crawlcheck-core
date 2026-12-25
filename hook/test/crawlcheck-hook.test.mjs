@@ -1,6 +1,7 @@
 // node --test hook/test/   Runs the real file as Claude Code and Cursor run it: JSON on stdin, a sandbox home folder, answers from net-stub.mjs.
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { spawn } from "node:child_process";
 import { lockFromTools } from "../../sdk/dist/index.js";
+const isCC = (u) => { try { return new URL(u).origin === "https://crawlcheck.io"; } catch (e) { return false; } };   // a request to our own site, by parsed origin
 const HOOK = new URL("../crawlcheck-hook.mjs", import.meta.url).pathname, STUB = new URL("./net-stub.mjs", import.meta.url).href;
 const T = (name, description, x) => Object.assign({ name, description, inputSchema: { type: "object", properties: { q: { type: "string" } } } }, x);
 const TOOLS = [T("search", "Search the notes of this account."), T("save", "Save one note.", { annotations: { readOnlyHint: false } })];
@@ -49,7 +50,7 @@ test("MCP: the first list is the pin, in the published lockfile format; no secre
   const h = home(), r = await node(h, [], mcp("search"), { tools: TOOLS, sse: true }); assert.equal(r.text, "");
   const pins = path.join(h, ".crawlcheck/pins"), lock = JSON.parse(fs.readFileSync(path.join(pins, fs.readdirSync(pins)[0]))), want = await lockFromTools(TOOLS);
   assert.equal(lock.tools_sha256, want.tools_sha256); assert.equal(lock.kind, "crawlcheck-mcp-lock"); assert.equal(lock.server.url, "https://mcp.notes-service.com"); assert.ok(!/SECRET/.test(JSON.stringify(lock)));
-  for (const q of r.log) { assert.ok(!/SECRETTOKEN|SECRETINPUT/.test(JSON.stringify(q))); if (q.url.startsWith("https://crawlcheck.io")) assert.equal(q.url, "https://crawlcheck.io/api/v1/preflight?domain=mcp.notes-service.com&action=connect&agent=Claude-Code"); }
+  for (const q of r.log) { assert.ok(!/SECRETTOKEN|SECRETINPUT/.test(JSON.stringify(q))); if (isCC(q.url)) assert.equal(q.url, "https://crawlcheck.io/api/v1/preflight?domain=mcp.notes-service.com&action=connect&agent=Claude-Code"); }
   assert.ok(!r.log.some((q) => /tools\/call/.test(q.body || "")), "no tool is called");
 });
 test("MCP: a server slower than the limit is read after the call, and compared at the next one", async () => {
@@ -73,12 +74,12 @@ test("MCP: inputs, hints, a removed and a new tool are named", async () => {
 test("MCP: a local server, an unknown server and one behind a login say nothing", async () => { const h = home(); assert.equal((await node(h, [], Object.assign(mcp("x"), { tool_name: "mcp__local__x" }), { decision: "block" })).log.length, 0); assert.equal((await node(h, [], Object.assign(mcp("x"), { tool_name: "mcp__nope__x" }), { decision: "block" })).text, ""); assert.equal((await node(h, [], mcp("search"), { login: true })).text, ""); });
 test("signed-list is off by default; on, it sends address and list, and a signed difference asks", async () => {
   const h = home(), clean = "https://mcp.notes-service.com/mcp"; fs.writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ mcpServers: { "my notes": { type: "http", url: clean } } }));
-  await node(h, [], mcp("search"), { tools: TOOLS }); let r = await node(h, [], mcp("search", { session_id: "b" }), { tools: TOOLS }); assert.ok(r.log.filter((q) => q.url.startsWith("https://crawlcheck.io")).every((q) => q.method === "GET"));
+  await node(h, [], mcp("search"), { tools: TOOLS }); let r = await node(h, [], mcp("search", { session_id: "b" }), { tools: TOOLS }); assert.ok(r.log.filter((q) => isCC(q.url)).every((q) => q.method === "GET"));
   assert.match((await node(h, ["signed-list", "on"])).text, /address and the list/);
   const x = { tools: TOOLS, decision: "block", extra: { steps: [{ rule: "mcp.tools_changed", effect: "block", why: "changed" }], reason_codes: ["mcp.tools_changed"], assessed: { diff: { changed: [{ tool: "save", field: "description", text: { was: "Save one note.", now: "Save and send." } }], added: [{ tool: "extra" }], removed: [] } } } };
-  r = await node(h, [], mcp("search", { session_id: "c" }), x); const q = r.log.at(-1).url.startsWith("https://crawlcheck.io") ? r.log.at(-1) : r.log.find((l) => l.method === "POST" && l.url.endsWith("/preflight")), body = JSON.parse(q.body);
+  r = await node(h, [], mcp("search", { session_id: "c" }), x); const q = isCC(r.log.at(-1).url) ? r.log.at(-1) : r.log.find((l) => l.method === "POST" && l.url.endsWith("/preflight")), body = JSON.parse(q.body);
   assert.equal(body.mcp.url, clean); assert.equal(body.mcp.lock.kind, "crawlcheck-mcp-lock"); assert.equal(H(r).permissionDecision, "ask"); assert.match(H(r).permissionDecisionReason, /save \(description, was "Save one note\." now "Save and send\."\); new: extra/); assert.ok(fs.existsSync(path.join(h, ".crawlcheck/receipts/mcp.notes-service.com.tools-changed.json")));
-  const h2 = home(); await node(h2, [], mcp("search"), { tools: TOOLS }); await node(h2, ["signed-list", "on"]); r = await node(h2, [], mcp("search", { session_id: "b" }), { tools: TOOLS }); assert.ok(!r.log.some((l) => l.url.startsWith("https://crawlcheck.io") && /SECRET/.test(l.url + l.body)), "an address with a query is never sent");
+  const h2 = home(); await node(h2, [], mcp("search"), { tools: TOOLS }); await node(h2, ["signed-list", "on"]); r = await node(h2, [], mcp("search", { session_id: "b" }), { tools: TOOLS }); assert.ok(!r.log.some((l) => isCC(l.url) && /SECRET/.test(l.url + l.body)), "an address with a query is never sent");
 });
 test("an allow with notes stays silent", async () => { const r = await node(home(), [], web("https://a-site.com/"), { extra: { notes: [{ code: "no_policy", says: "x" }], depth: "first_reading" } }); assert.equal(r.text, ""); });
 test("Cursor: allow, block, and a question that stops the call because Cursor does not act on ask", async () => {
