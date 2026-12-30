@@ -31,12 +31,12 @@ The plugin contains no hooks, no scripts and no local programs. Nothing runs on 
 
 ## What leaves your computer
 
-Only what a tool call needs. When Claude calls a CrawlCheck tool, the call goes to `https://crawlcheck.io/mcp` with the tool's inputs: usually a domain name, sometimes an address, an action, or text you asked it to check. Your prompt, your files and your other tools are not sent. A scan stores a public report page for the scanned domain. The privacy policy is at https://crawlcheck.io/policy.
+Only what a tool call needs. When Claude calls a CrawlCheck tool, the call goes to `https://crawlcheck.io/mcp` with the tool's inputs: usually a domain name, sometimes an address, an action, or text you asked it to check. Your prompt, your files and your other tools are not sent. A scan stores a public report page for the scanned domain. Privacy policy: https://crawlcheck.io/policy
 
 ## What an answer means
 
 - Every answer comes from fetches CrawlCheck made, each with the time it was read. None is written by a model.
-- Decisions and records are signed with Ed25519 keys published at https://crawlcheck.io/.well-known/http-message-signatures-directory. An offline verifier is at https://crawlcheck.io/crawlcheck-verify.mjs.
+- Decisions and records are signed with Ed25519 keys published by CrawlCheck ([key directory](https://crawlcheck.io/.well-known/http-message-signatures-directory)), and there is an [offline verifier](https://crawlcheck.io/crawlcheck-verify.mjs).
 - A decision is not an approval of a site, and an unchanged tool list is not proof that a tool is safe.
 
 ## Limits
