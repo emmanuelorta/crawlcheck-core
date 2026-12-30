@@ -18,5 +18,8 @@
     "mcp",
     "web"
   ],
-  "privacyPolicyUrl": "https://crawlcheck.io/policy"
+  "privacyPolicyUrl": "https://crawlcheck.io/policy",
+  "supportUrl": "https://crawlcheck.io/docs/quickstart",
+  "documentationUrl": "https://crawlcheck.io/docs/api",
+  "termsOfServiceUrl": "https://crawlcheck.io/terms"
 }

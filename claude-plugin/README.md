@@ -41,11 +41,13 @@ Only what a tool call needs. When Claude calls a CrawlCheck tool, the call goes 
 
 ## Limits
 
-5 scans per 10 seconds per address. Other tools are limited per address as described at https://crawlcheck.io/docs/api.
+5 scans per 10 seconds per address. Other tools are limited per address as described in the API reference: https://crawlcheck.io/docs/api
 
 ## Support
 
-Documentation: https://crawlcheck.io/docs/quickstart. Questions and problems: contact@crawlcheck.io.
+Documentation: https://crawlcheck.io/docs/quickstart
+
+Questions and problems: contact@crawlcheck.io
 
 ## License
 
