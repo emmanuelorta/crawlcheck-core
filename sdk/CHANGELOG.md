@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.3 (2026-12-30)
+
+- No code change. This version is published from the public repository, so npm attaches a provenance attestation again. Versions 1.17.1 to 1.19.2 were published without one.
+
 ## 1.19.2 (2026-12-21)
 
 - `toolSetDigest` reads all three input forms of mcp-tool-set-digest/1 section 3: the tools array, a `tools/list` result object, and a JSON-RPC response. Before this only the array was read and the other two gave `TSD-TOOL`.

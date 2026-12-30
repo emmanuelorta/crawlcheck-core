@@ -1057,7 +1057,7 @@ export interface ConformanceResult {
     must_reject: string | null;
 }
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export declare const SDK_VERSION = "1.19.2";
+export declare const SDK_VERSION = "1.19.3";
 export declare class CrawlCheck {
     readonly base: string;
     /** The agent name preflight and guard() send when a call passes none (ClientOptions.agent). */

@@ -461,7 +461,7 @@ export class CrawlCheckError extends Error {
 export interface ConformanceResult { name: string; group: string; ok: boolean; diffs: string[]; must_reject: string | null }
 
 /** This package's version, sent as User-Agent crawlcheck-sdk-js/<version> (or X-CrawlCheck-Client where a browser forbids setting User-Agent). */
-export const SDK_VERSION = "1.19.2";
+export const SDK_VERSION = "1.19.3";
 const SDK_UNNAMED = "unnamed-sdk-client";
 let sdkWarned = false;
 function sdkDefaultAgent(): string {
