@@ -1,0 +1,15 @@
+{
+  "name": "crawlcheck",
+  "description": "CrawlCheck for Claude: signed answers about a website or an MCP server.",
+  "owner": {
+    "name": "VSNARY",
+    "url": "https://crawlcheck.io"
+  },
+  "plugins": [
+    {
+      "name": "crawlcheck",
+      "source": "./claude-plugin",
+      "description": "Signed answers about a website or an MCP server: what a site serves to AI crawlers, whether an action on it is advisable, and whether an MCP server's tools changed."
+    }
+  ]
+}

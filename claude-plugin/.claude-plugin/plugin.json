@@ -1,0 +1,22 @@
+{
+  "name": "crawlcheck",
+  "displayName": "CrawlCheck",
+  "version": "1.0.0",
+  "description": "Signed answers about a website or an MCP server: what a site serves to AI crawlers, whether an action on it is advisable, and whether an MCP server's tools changed.",
+  "author": {
+    "name": "VSNARY",
+    "url": "https://crawlcheck.io"
+  },
+  "homepage": "https://crawlcheck.io/for-agents",
+  "repository": "https://github.com/emmanuelorta/crawlcheck-core",
+  "license": "MIT",
+  "keywords": [
+    "verification",
+    "ai-crawlers",
+    "robots-txt",
+    "llms-txt",
+    "mcp",
+    "web"
+  ],
+  "privacyPolicyUrl": "https://crawlcheck.io/policy"
+}

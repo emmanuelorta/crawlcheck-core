@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "crawlcheck": { "type": "http", "url": "https://crawlcheck.io/mcp" }
+  }
+}
