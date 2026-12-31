@@ -1,0 +1,51 @@
+name: keys-mirror
+# Keeps keys/ equal to the public key directory and rotation record served at crawlcheck.io, so a signature can be
+# checked without asking crawlcheck.io. Public keys only. It never fails the run: a failed read changes nothing.
+on:
+  schedule:
+    - cron: "37 9 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: keys-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Mirror the public keys
+        run: |
+          set +e
+          curl -fsS -m 30 https://crawlcheck.io/.well-known/http-message-signatures-directory -o /tmp/directory.json || { echo "::warning::key directory read failed, nothing changed"; exit 0; }
+          curl -fsS -m 30 https://crawlcheck.io/.well-known/security-key-rotation.json -o /tmp/rotation.json || { echo "::warning::rotation record read failed, nothing changed"; exit 0; }
+          python3 - <<'PY' || { echo "::warning::unexpected shape, nothing changed"; exit 0; }
+          import json, sys
+          d = json.load(open("/tmp/directory.json")); r = json.load(open("/tmp/rotation.json"))
+          ks = d.get("keys") or []
+          ok = len(ks) > 0 and all(k.get("kty") == "OKP" and k.get("crv") == "Ed25519" and "d" not in k for k in ks) and isinstance(r, dict) and r.get("operator") == "CrawlCheck"
+          sys.exit(0 if ok else 1)
+          PY
+          mkdir -p keys
+          # the rotation record carries a generated_at time that changes on every read: compare without it
+          python3 - <<'PY'
+          import json, os
+          def norm(p):
+              try:
+                  j = json.load(open(p)); j.pop("generated_at", None); return json.dumps(j, sort_keys=True)
+              except Exception: return None
+          same_dir = norm("/tmp/directory.json") == norm("keys/directory.json")
+          same_rot = norm("/tmp/rotation.json") == norm("keys/rotation.json")
+          open("/tmp/changed", "w").write("0" if (same_dir and same_rot) else "1")
+          PY
+          if [ "$(cat /tmp/changed)" = "0" ]; then echo "keys-mirror: no change"; exit 0; fi
+          cp /tmp/directory.json keys/directory.json; cp /tmp/rotation.json keys/rotation.json
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add keys/directory.json keys/rotation.json
+          git commit -qm "keys: mirror updated from crawlcheck.io" || { echo "keys-mirror: nothing to commit"; exit 0; }
+          git push -q || echo "::warning::push refused, mirror not updated"
+          echo "keys-mirror: updated"
+          exit 0
