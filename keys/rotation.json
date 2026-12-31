@@ -1,0 +1,135 @@
+{
+  "operator": "CrawlCheck",
+  "signing_policy": {
+    "v": 2,
+    "machine": {
+      "object_purpose": {
+        "crawlcheck-decision": "decisions",
+        "crawlcheck-log-sth": "log heads",
+        "*": "documents"
+      },
+      "chains": {
+        "documents": [
+          "documents",
+          "requests"
+        ],
+        "decisions": [
+          "decisions",
+          "documents",
+          "requests"
+        ],
+        "log heads": [
+          "log heads",
+          "documents",
+          "requests"
+        ]
+      },
+      "starts": {
+        "requests": null,
+        "documents": "2026-10-11T00:00:00Z",
+        "decisions": "2026-11-09T17:00:00Z",
+        "log heads": "2026-11-09T17:00:00Z"
+      },
+      "bound": {
+        "crawlcheck-resolve": "transparency.sth",
+        "crawlcheck-decision": "resolve"
+      },
+      "purpose_aliases": {
+        "requests and documents": "requests"
+      },
+      "rule": [
+        "The object's purpose is decisions for a decision receipt, log heads for a signed tree head, documents for everything else.",
+        "Its chain lists the purposes that may sign it, in order. The expected purpose at signing time t is the first one in the chain with a published, uncompromised key whose start (crawlcheck_signs_from, else nbf, else starts[purpose]) is at or before t; requests is always available.",
+        "A signature is accepted when the signing key's purpose is the expected one, or when the key is the one that signed the object it is bound to (a Resolve answer's log head, a decision's Resolve answer) and that key's purpose comes later in the same chain. A decision made after a live decision key exists has no such exception.",
+        "A key that is not in the directory is accepted only when the rotation record lists it as retired and the document was signed at or before stopped_signing_at.",
+        "A key the rotation record lists as compromised is never accepted on its signature alone: after compromised_since it signed nothing valid, and before it only an outside anchor (the day's Bitcoin seal, a witnessed log head) still proves the document.",
+        "A key never signs before its own start.",
+        "An authentic, accepted document is still not permission to act: what to do is the decision inside it."
+      ]
+    },
+    "rows": [
+      {
+        "signs": "HTTP requests CrawlCheck sends under its own name (Web Bot Auth), and the key directory itself",
+        "key_purpose": "requests",
+        "from": "2026-09-11",
+        "if_compromised": "Replaced by a new request key; nothing falls back. Until one is installed CrawlCheck sends no signed requests.",
+        "verify_old_documents": "Requests are checked when they arrive, never later."
+      },
+      {
+        "signs": "Resolve answers, site staples, DNS records, certificates, evidence receipts and manifests",
+        "key_purpose": "documents",
+        "from": "2026-10-10",
+        "if_compromised": "The request key signs them until a new document key is installed; each document names the key that signed it.",
+        "verify_old_documents": "Accept the document when signature.kid is in the directory with purpose documents, or with purpose requests for an answer whose log head that key signed (answers logged before 2026-10-10)."
+      },
+      {
+        "signs": "Decision receipts (preflight)",
+        "key_purpose": "documents until 2026-11-09 17:00 UTC, then decisions",
+        "from": "2026-11-09 17:00 UTC",
+        "if_compromised": "The document key signs them until a new decision key is installed.",
+        "verify_old_documents": "Before the switch a receipt is signed by the key that signed the Resolve answer it names. After it, the receipt and its answer may carry different keys; both must be in the directory."
+      },
+      {
+        "signs": "Answer-log tree heads",
+        "key_purpose": "documents until 2026-11-09 17:00 UTC, then log heads",
+        "from": "2026-11-09 17:00 UTC",
+        "if_compromised": "The document key signs them until a new log key is installed.",
+        "verify_old_documents": "A tree head is accepted when its key is in the directory with purpose log heads, or documents for heads signed before the switch."
+      },
+      {
+        "signs": "Any document, when no uncompromised key is left",
+        "key_purpose": "none",
+        "from": "",
+        "if_compromised": "Signing stops. Answers are withheld, never signed with a compromised key; an unsigned answer fails every verifier.",
+        "verify_old_documents": ""
+      }
+    ],
+    "rules": "A retired key leaves the directory when its 7-day overlap ends and stays in the rotation record (retired[], with stopped_signing_at): a document it signed at or before that moment still verifies, nothing it signed later does. A key declared compromised fails every signature made after the moment it was compromised from (compromised_since), whatever its purpose. A rotation publishes the new key 7 days before the old one stops signing."
+  },
+  "directory": "https://crawlcheck.io/.well-known/http-message-signatures-directory",
+  "authority": "The signed directory is the source of truth; this file explains it.",
+  "transparency_log": "https://crawlcheck.io/.well-known/key-transparency.json",
+  "generated_at": "2026-12-31T18:05:36.768Z",
+  "overlap_days": 7,
+  "active": {
+    "thumbprint": "hcIAczGf-8EFBnkunmZlvFWnD2nHHeHeC9cM4BTiBVo",
+    "not_before": "2026-09-11T20:24:07.000Z",
+    "storage": "worker-secret",
+    "signs": "every request sent under our own name and the key directory. Documents are signed by the document key (see the signing policy); this key also stays on answers logged before 2026-10-10, and on the decision receipts that name them"
+  },
+  "purpose_keys": [
+    {
+      "thumbprint": "1hHmE3fo1rg5Ig70wuFtJ5wBc7G-sUTgUJkxyPWFRps",
+      "purpose": "documents",
+      "not_before": "2026-10-10T14:25:23.000Z",
+      "storage": "worker-secret"
+    },
+    {
+      "thumbprint": "NP5GewowKgJmU_ITSisKu-0ZFpvAL1ov86KDXIFmecw",
+      "purpose": "decisions",
+      "not_before": "2026-10-10T17:58:58.000Z",
+      "storage": "worker-secret"
+    },
+    {
+      "thumbprint": "AqR_NNfBCBE0A_KXkQ86yrLAHiC-JbA5Df0BSV1PIEU",
+      "purpose": "log heads",
+      "not_before": "2026-10-10T18:00:45.000Z",
+      "storage": "worker-secret"
+    }
+  ],
+  "retiring": [],
+  "retired": [
+    {
+      "thumbprint": "0zNVreNVKdaTFJjtRJtvcFiesmG2qgWvvIBL_zbgwko",
+      "purpose": "requests",
+      "not_before": "2026-08-21T03:07:11.000Z",
+      "stopped_signing_at": "2026-09-18T20:24:07.000Z",
+      "retired_at": "2026-09-19T01:17:30.000Z",
+      "retired_at_means": "the private half was erased; the key signed nothing after stopped_signing_at",
+      "reason": "moved from KV storage to a Worker secret"
+    }
+  ],
+  "compromised": [],
+  "signing": "on",
+  "compromise_procedure": "https://crawlcheck.io/keys#compromise"
+}
